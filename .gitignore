@@ -1,0 +1,8 @@
+.DS_Store
+tunnel_key
+tunnel_key.pub
+tunnel.log
+server.log
+public_url.txt
+bin/
+__pycache__/

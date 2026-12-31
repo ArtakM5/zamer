@@ -1,0 +1,1704 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Замер">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#241c16">
+  <title>Замер мягких окон</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <style>
+    :root {
+      --ink: #241c16;
+      --muted: #6d6258;
+      --line: #e0d3c2;
+      --paper: #f4efe6;
+      --card: #fffdf9;
+      --accent: #8d3c22;
+      --warn: #8a4b12;
+      --ok: #1f6b45;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.4 "Avenir Next", "Segoe UI", sans-serif; }
+    body { padding: env(safe-area-inset-top) 0 calc(88px + env(safe-area-inset-bottom)); }
+    header { padding: 16px 16px 8px; display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; }
+    h1 { margin: 0; font: 500 28px/1.1 Palatino, Georgia, serif; }
+    .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+    main { padding: 0 12px 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin: 10px 0; }
+    label { display: block; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: white; color: var(--ink); }
+    textarea { min-height: 72px; resize: vertical; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    button { border: 0; border-radius: 12px; padding: 12px 14px; }
+    .primary { background: var(--accent); color: white; }
+    .ghost { background: white; color: var(--ink); border: 1px solid var(--line); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row button { flex: 1; }
+    .job { width: 100%; text-align: left; background: white; border: 1px solid var(--line); margin: 8px 0; }
+    .job b { display: block; }
+    .muted { color: var(--muted); }
+    .warn { color: var(--warn); }
+    .ok { color: var(--ok); }
+    .opening { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+    .wizard-nav { display: flex; gap: 8px; margin: 10px 0; }
+    .wizard-nav button { flex: 1; }
+    .assembly-grid { display: grid; gap: 12px; }
+    .assembly-item { border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: white; }
+    .assembly-item h3 { margin: 4px 0 8px; font-size: 16px; }
+    .assembly-item .stage { max-width: 100%; }
+    .assembly-item.group .stage { overflow-x: auto; overflow-y: hidden; }
+    .assembly-item .stage, .assembly-item .stage-main { height: 420px; pointer-events: none; }
+    .assembly-item.sheet .stage,
+    .assembly-item.sheet .stage-main,
+    .assembly-item.sheet .stage.has-cuts,
+    .assembly-item.sheet .stage.has-cuts .stage-main { height: auto; min-height: 0; overflow: visible; }
+    .assembly-item.sheet .stage { border: 0; }
+    .assembly-item.sheet .stage-main { width: 100%; }
+    .dim.span { width: 86px; max-width: none; border: 0; background: transparent; box-shadow: none; font-weight: 650; padding: 0 2px; font-size: 15px; }
+    .overlap-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; align-items: end; }
+    .assembly-item .stage.has-cuts { min-height: 420px; height: auto; }
+    .assembly-item .stage.has-cuts .stage-main { height: 420px; }
+    @media (min-width: 860px) {
+      .assembly-item .stage, .assembly-item .stage-main { height: 480px; }
+      .assembly-item.sheet .stage,
+      .assembly-item.sheet .stage-main,
+      .assembly-item.sheet .stage.has-cuts,
+      .assembly-item.sheet .stage.has-cuts .stage-main { height: auto; }
+      .assembly-item .stage.has-cuts .stage-main { height: 480px; }
+    }
+    .shapes { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; }
+    .shape-btn { flex: 0 0 auto; width: 104px; scroll-snap-align: start; padding: 8px 6px; background: white; border: 1px solid var(--line); color: var(--ink); }
+    .shape-btn svg { width: 76px; height: 48px; display: block; margin: 0 auto 4px; }
+    .shape-btn span { display: block; font-size: 12px; line-height: 1.2; text-align: center; }
+    .shape-btn.active { border-color: var(--accent); background: #f8efe8; color: var(--accent); }
+    .stage { position: relative; height: 580px; background: white; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; touch-action: pan-y; }
+    .stage-main { position: relative; height: 580px; min-width: 0; }
+    .stage svg { width: 100%; height: 100%; display: block; }
+    .cut-views { display: none; }
+    .stage.has-cuts { display: grid; grid-template-columns: 1fr; height: auto; min-height: 580px; overflow: visible; }
+    .stage.has-cuts .cut-views { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; padding: 12px 4px 4px; }
+    .stage.has-cuts.cuts-side { grid-template-columns: 1fr; }
+    .stage.has-cuts.cuts-side .cut-views { padding: 12px 4px 4px; }
+    .cut-view { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+    .cut-view svg { width: 100%; height: 320px; display: block; }
+    .assembly-item.sheet .cut-views { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; padding: 16px 0 4px; }
+    .assembly-item.sheet .cut-view svg { height: 360px; }
+    .cut-row .cut-name { grid-column: 1 / -1; margin: 0; font-weight: 600; }
+    .stage .handle { touch-action: none; cursor: grab; }
+    .dim { position: absolute; width: 78px; max-width: 30vw; margin: 0; padding: 6px 8px; border-radius: 8px; text-align: center; background: #fff; transform: translate(-50%, -50%); font-size: 16px; }
+    .dim.size { width: 76px; }
+    .dim.along { transform: translate(-50%, -50%) rotate(-90deg); }
+    .dim.edge.along { transform: translate(-50%, -50%) rotate(-90deg); }
+    .dim.turned { transform-origin: center center; }
+    .dim.on-skirt { width: 56px; padding: 2px 4px; font-size: 14px; }
+    .dim.edge { width: 48px; max-width: 16vw; padding: 6px 2px; background: #f8efe4; border-color: #c47a3a; }
+    .dim.edging { width: 118px; max-width: 36vw; background: #f8efe4; border-color: #c47a3a; }
+    .zip-card, .rail-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-top: 8px; }
+    .zip-card .grid2 { margin-top: 6px; }
+    .zip-center { width: 100%; margin-top: 8px; }
+    .zip-center.active { border-color: var(--accent); background: #f8efe8; color: var(--accent); }
+    .fast-row, .cut-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .fast-row button, .cut-row button { grid-column: 1 / -1; }
+    .shape-title { margin: 8px 0 6px; font-weight: 600; }
+    .pill { display: inline-block; border-radius: 999px; padding: 2px 8px; background: #f3ece3; font-size: 13px; }
+    canvas.pad { width: 100%; height: 320px; background: white; border: 1px solid var(--line); border-radius: 12px; touch-action: none; }
+    #sketchPad { position: relative; }
+    .sketch-num { position: absolute; width: 42px; margin: 0; padding: 4px 2px; border-radius: 8px; text-align: center; font-size: 16px; transform: translate(-50%, -50%); z-index: 2; }
+    canvas.sign { height: 120px; }
+    .photos { display: flex; gap: 8px; overflow-x: auto; }
+    .photos img { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; }
+    .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #241c16; color: white; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .bar strong { font-size: 20px; }
+    .hidden { display: none; }
+    .check { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; }
+    .check input { width: 22px; height: 22px; margin-top: 2px; }
+    .pick { display: grid; gap: 8px; margin: 4px 0 8px; }
+    .pick.hidden { display: none; }
+    .pick label { display: flex; gap: 10px; align-items: center; margin: 0; color: var(--ink); font-size: 16px; }
+    .pick input { width: 22px; height: 22px; }
+    .cost-scroll { overflow-x: auto; margin-top: 8px; }
+    .cost-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .cost-table th, .cost-table td { border-bottom: 1px solid var(--line); text-align: left; padding: 8px 6px; vertical-align: top; }
+    .cost-table th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .cost-table th.num, .cost-table td.num { text-align: right; white-space: nowrap; }
+    .cost-table tfoot td { border-bottom: 0; padding-top: 10px; }
+    @media (min-width: 860px) {
+      body { padding-bottom: 24px; }
+      .bar { position: sticky; bottom: 12px; margin: 12px; border-radius: 16px; }
+      main { max-width: 980px; margin: 0 auto; }
+      .split { display: grid; grid-template-columns: 280px 1fr; gap: 12px; align-items: start; }
+      .shapes { flex-wrap: wrap; overflow: visible; }
+      .stage, .stage-main { height: 640px; }
+      .stage.has-cuts { min-height: 640px; }
+      .stage.has-cuts .stage-main { height: 640px; }
+    }
+    @media print {
+      body { background: white; padding: 0; }
+      .bar, .noprint, header button { display: none !important; }
+      .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">АртОкна · цех в Батайске</p>
+      <h1>Замер</h1>
+    </div>
+    <button class="ghost noprint" id="homeBtn" type="button">Все замеры</button>
+  </header>
+  <main>
+    <section id="listView">
+      <button class="primary" id="newBtn" type="button" style="width:100%">Новый замер</button>
+      <button class="ghost hidden" id="installBtn" type="button" style="width:100%;margin-top:8px">Установить на телефон</button>
+      <p class="muted" id="lanHint">Замеры хранятся на этом телефоне. Компьютер для работы не нужен. На iPhone: Поделиться → На экран «Домой». На Android нажмите «Установить на телефон».</p>
+      <button class="ghost" id="listSettings" type="button" style="width:100%;margin-top:8px">Цены для ориентира</button>
+      <p class="muted" id="bootHint">Загрузка…</p>
+      <div id="jobList"></div>
+    </section>
+
+    <section id="jobView" class="hidden">
+      <div class="card" id="sketchCard">
+        <label>Эскиз объекта</label>
+        <p class="muted">Каждое пересечение клеток — узел. Нажмите узел, протяните линию и остановитесь на другом узле. Концы отрезка отмечены штрихами. Номер отрезка укажите сами.</p>
+        <div id="sketchPad">
+          <canvas class="pad" id="sketch" width="900" height="560"></canvas>
+          <div id="sketchNums"></div>
+        </div>
+        <div class="row noprint" style="margin-top:8px">
+          <button class="ghost" id="undoSketch" type="button">Отменить отрезок</button>
+          <button class="ghost" id="clearSketch" type="button">Очистить эскиз</button>
+        </div>
+        <button class="primary noprint" id="sketchNext" type="button" style="width:100%;margin-top:8px">Далее</button>
+      </div>
+
+      <div class="card" id="countStep">
+        <label>Сколько окон (проёмов)?</label>
+        <input id="openingCount" inputmode="numeric" placeholder="например 3">
+        <p class="muted">Сначала укажите количество. Потом каждый проём заполняется отдельно, со своими условиями.</p>
+        <div class="row" style="margin-top:8px">
+          <button class="ghost" id="countBack" type="button">Назад</button>
+          <button class="primary" id="countNext" type="button">Далее</button>
+        </div>
+      </div>
+
+      <div id="orderStep">
+      <div class="card">
+        <div class="grid2">
+          <div><label>Договор №</label><input id="contractNo" inputmode="numeric"></div>
+          <div><label>Дата</label><input id="jobDate" type="date"></div>
+        </div>
+        <label>Телефон</label><input id="phone" inputmode="tel" placeholder="+7">
+        <label>Адрес</label><input id="address">
+      </div>
+
+      <div class="card">
+        <label>Плёнка</label>
+        <select id="film"><option>прозрачная</option><option>тонированная</option></select>
+        <label>Тип точки креплений</label>
+        <div class="pick" id="fastenerPick">
+          <label><input type="checkbox" data-fastener="plastic"> Поворотная пластиковая скоба</label>
+          <label><input type="checkbox" data-fastener="metal"> Поворотная металлическая скоба</label>
+          <label><input type="checkbox" data-fastener="strap"> Ремешковый крепёж</label>
+        </div>
+        <label>Цвет окантовки</label><input id="edging" placeholder="коричневая">
+      </div>
+      </div>
+
+      <div class="card" id="openingStep">
+        <p class="shape-title" id="openingProgress">Проём 1</p>
+        <div id="openings"></div>
+      </div>
+
+      <div id="assemblyStep">
+        <div class="card" id="overlapCard">
+          <label>Окна внахлёст</label>
+          <p class="muted">Укажите номера окон по порядку: 1, 2, 3. Если окна помещаются рядом, сверху от угла окантовки левого окна к окантовке правого пройдёт овал. Если следующее окно не помещается, оно встанет ниже, и сторону нахлёста покажет полукруг на обоих окнах.</p>
+          <div id="overlapRows"></div>
+          <button class="ghost noprint" id="addOverlap" type="button" style="width:100%;margin-top:8px">Добавить внахлёст</button>
+        </div>
+        <div class="card">
+          <p class="shape-title">Чертёж в сборе</p>
+          <p class="muted">Все проёмы на одном листе, у каждого свои размеры и условия.</p>
+          <div class="assembly-grid" id="assembly"></div>
+        </div>
+      </div>
+
+      <div class="wizard-nav noprint" id="wizardNav">
+        <button class="ghost" id="wizardBack" type="button">Назад</button>
+        <button class="primary" id="wizardNext" type="button">Далее</button>
+      </div>
+
+      <div class="card hidden" id="strapsCard">
+        <p><b>Ремешки для рулона:</b> <span id="strapsTotal">0</span> шт.</p>
+        <p class="muted" id="strapsDetail"></p>
+      </div>
+      <div class="card" id="summary"></div>
+      <div class="row noprint" id="jobActions">
+        <button class="primary" id="pdfBtn" type="button">Скачать PDF</button>
+        <button class="ghost" id="shareBtn" type="button">Отправить в цех</button>
+        <button class="ghost" id="printBtn" type="button">Печать листа</button>
+        <button class="ghost" id="deleteBtn" type="button">Удалить замер</button>
+      </div>
+    </section>
+
+    <section id="settingsView" class="hidden">
+      <div class="card">
+        <p class="muted">Цены хранятся только на этом устройстве. Пока поле пустое, приложение считает площадь и не подставляет чужой прайс.</p>
+        <label>Брус, ₽ за погонный метр</label><input id="priceBeam" inputmode="decimal">
+        <label>Молния, ₽ за погонный метр</label><input id="priceZip" inputmode="decimal">
+        <label>Утяжелитель, ₽ за погонный метр</label><input id="priceWeight" inputmode="decimal">
+        <label>Монтаж, ₽ за м² расчётной площади</label><input id="priceMount" inputmode="decimal">
+        <label>Изготовление тонированной плёнки с пластиковой скобой, ₽ за м² расчётной площади</label><input id="priceMakeTintPlastic" inputmode="decimal">
+        <label>Изготовление прозрачной плёнки с пластиковой скобой, ₽ за м² расчётной площади</label><input id="priceMakeClearPlastic" inputmode="decimal">
+        <label>Изготовление тонированной плёнки с металлической скобой, ₽ за м² расчётной площади</label><input id="priceMakeTintMetal" inputmode="decimal">
+        <label>Изготовление прозрачной плёнки с металлической скобой, ₽ за м² расчётной площади</label><input id="priceMakeClearMetal" inputmode="decimal">
+        <button class="primary" id="savePrices" type="button" style="width:100%;margin-top:12px">Сохранить цены</button>
+      </div>
+    </section>
+  </main>
+  <div class="bar hidden" id="totalBar">
+    <div>Полотна<br><strong id="barArea">0 м²</strong></div>
+    <button class="ghost noprint" id="settingsBtn" type="button">Цены</button>
+  </div>
+
+  <script>
+    window.__zamerBoot = { pendingNew: false, pendingInstall: false, pendingSettings: false };
+    function zamerBoot(id, key) {
+      var el = document.getElementById(id);
+      if (el) el.onclick = function () { window.__zamerBoot[key] = true; };
+    }
+    zamerBoot("newBtn", "pendingNew");
+    zamerBoot("installBtn", "pendingInstall");
+    zamerBoot("listSettings", "pendingSettings");
+  </script>
+  <script src="draw.js?v=67" defer></script>
+  <script src="pdf.js?v=67" defer></script>
+  <script defer>
+    const storeKey = "zamer-jobs-v1";
+    const priceKey = "zamer-prices-v1";
+    let jobs = loadJobs();
+    let currentId = null;
+    let sketchStrokes = [];
+    const FASTENER_TYPES = [
+      ["plastic", "Поворотная пластиковая скоба"],
+      ["metal", "Поворотная металлическая скоба"],
+      ["strap", "Ремешковый крепёж"],
+    ];
+
+    function loadJobs() {
+      try { return JSON.parse(localStorage.getItem(storeKey) || "[]"); }
+      catch (error) { return []; }
+    }
+    function saveJobs() {
+      try { localStorage.setItem(storeKey, JSON.stringify(jobs)); }
+      catch (error) { /* Телефон может запретить запись, замер всё равно открывается. */ }
+    }
+    function prices() {
+      try { return JSON.parse(localStorage.getItem(priceKey) || "{}"); }
+      catch (error) { return {}; }
+    }
+    function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    function num(value) {
+      const text = String(value ?? "").replace(",", ".").trim();
+      if (!text) return null;
+      const parsed = Number(text);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    function cmToMm(value) {
+      const parsed = num(value);
+      return parsed == null ? null : Math.round(parsed * 10);
+    }
+    function mmToCm(value) {
+      return value == null ? "" : String(Math.round(value) / 10).replace(".", ",");
+    }
+    function minOf(values) {
+      const nums = values.map(cmToMm).filter((value) => value != null && value > 0);
+      return nums.length ? Math.min(...nums) : null;
+    }
+    function money(value) {
+      return Math.round(value).toLocaleString("ru-RU") + " ₽";
+    }
+    function areaM2(widthMm, heightMm) {
+      if (!widthMm || !heightMm) return 0;
+      return (widthMm / 1000) * (heightMm / 1000);
+    }
+    function areaText(value) {
+      return value.toFixed(2).replace(".", ",") + " м²";
+    }
+    function meterText(value) {
+      return value.toFixed(2).replace(".", ",") + " м";
+    }
+    function edgingCm(opening, key) {
+      const value = num(opening[key]);
+      return value == null ? 5 : value;
+    }
+    function calcAreaOf(opening) {
+      const geom = ZamerDraw.buildGeometry(opening);
+      const height = geom.metrics.heightCm;
+      const width = geom.metrics.widthCm;
+      if (!height || !width) return 0;
+      const top = edgingCm(opening, "edgingTop");
+      const bottom = edgingCm(opening, "edgingBottom");
+      const left = edgingCm(opening, "edgingLeft");
+      const right = edgingCm(opening, "edgingRight");
+      const skirt = num(opening.skirtHeight) || 0;
+      return ((height + 2 * (top + bottom) + skirt) * (width + 2 * (left + right))) / 10000;
+    }
+    function beamMeters(opening) {
+      ZamerDraw.ensureOpening(opening);
+      if (opening.kit !== "да") return 0;
+      const geom = ZamerDraw.buildGeometry(opening);
+      const dims = opening.dims || {};
+      const width = geom.metrics.widthCm || 0;
+      const height = geom.metrics.heightCm || 0;
+      let cm = 0;
+      (opening.beamSides || []).forEach((side) => {
+        if (side === "left") cm += num(dims.left) || height;
+        else if (side === "right") cm += num(dims.right) || height;
+        else if (side === "top") cm += num(dims.top) || width;
+        else if (side === "bottom") cm += num(dims.bottom) || width;
+      });
+      return cm / 100;
+    }
+    function weightMeters(opening) {
+      const text = String(opening.weights || "").trim().toLowerCase();
+      if (!text || text === "нет" || text === "0") return 0;
+      const geom = ZamerDraw.buildGeometry(opening);
+      const width = geom.metrics.widthCm || 0;
+      const count = num(opening.weights);
+      const pieces = count != null && count > 0 ? count : 1;
+      return pieces * width / 100;
+    }
+
+    function openingCalc(opening, overlapMm) {
+      ZamerDraw.ensureOpening(opening);
+      const geom = ZamerDraw.buildGeometry(opening);
+      const width = geom.metrics.widthCm == null ? null : Math.round(geom.metrics.widthCm * 10);
+      const extra = ZamerDraw.production(opening, geom);
+      const skirtMm = Math.round(extra.skirtCm * 10);
+      const height = geom.metrics.heightCm == null ? null : Math.round(geom.metrics.heightCm * 10) + skirtMm;
+      const panelW = width == null ? null : width + overlapMm * 2;
+      const panelH = height == null ? null : height + overlapMm * 2;
+      const d1 = cmToMm(opening.d1);
+      const d2 = cmToMm(opening.d2);
+      const skew = d1 != null && d2 != null && Math.abs(d1 - d2) > 10;
+      const zipM = opening.zippers.reduce((sum, zip) => {
+        const heightCm = num(zip.height);
+        const count = Math.max(1, Math.round(num(zip.count) || 1));
+        return heightCm ? sum + count * heightCm / 100 : sum;
+      }, 0);
+      let openArea = geom.metrics.areaCm2 == null ? 0 : geom.metrics.areaCm2 / 10000;
+      if (openArea && geom.metrics.widthCm && extra.skirtCm) openArea += (geom.metrics.widthCm * extra.skirtCm) / 10000;
+      if (openArea && extra.cutAreaCm2) openArea = Math.max(0, openArea - extra.cutAreaCm2 / 10000);
+      let panelArea = openArea;
+      if (openArea && geom.metrics.widthCm && geom.metrics.heightCm) {
+        const overlapCm = overlapMm / 10;
+        const fullH = geom.metrics.heightCm + extra.skirtCm;
+        panelArea = openArea
+          * ((geom.metrics.widthCm + overlapCm * 2) / geom.metrics.widthCm)
+          * ((fullH + overlapCm * 2) / fullH);
+      }
+      return {
+        width, height, panelW, panelH, skew, zipM,
+        openArea, panelArea, calcArea: calcAreaOf(opening), geom,
+      };
+    }
+
+    function makeChoice(job, rate) {
+      const tinted = job && job.film === "тонированная";
+      const ids = fastenerIds(job && job.fastener);
+      const strap = ids.includes("strap");
+      const plastic = ids.includes("plastic") || strap;
+      const metal = ids.includes("metal");
+      if (plastic && metal) return { name: "Изготовление", rate: null, note: "выбраны крепления с разной ставкой" };
+      if (!plastic && !metal) return { name: "Изготовление", rate: null, note: "нужна скоба или ремешковый крепёж" };
+      const fallback = num(rate.make);
+      const plasticName = strap && !ids.includes("plastic") ? "ремешковым крепежом" : "пластиковой скобой";
+      if (tinted && plastic) return { name: "Изготовление тонированной плёнки с " + plasticName, rate: num(rate.makeTintPlastic) ?? fallback, note: null };
+      if (!tinted && plastic) return { name: "Изготовление прозрачной плёнки с " + plasticName, rate: num(rate.makeClearPlastic) ?? fallback, note: null };
+      if (tinted) return { name: "Изготовление тонированной плёнки с металлической скобой", rate: num(rate.makeTintMetal) ?? fallback, note: null };
+      return { name: "Изготовление прозрачной плёнки с металлической скобой", rate: num(rate.makeClearMetal) ?? fallback, note: null };
+    }
+
+    const MAKE_VARIANTS = [
+      { id: "clear-plastic", title: "Прозрачная плёнка, пластиковая скоба", rateKey: "makeClearPlastic" },
+      { id: "tint-plastic", title: "Тонированная плёнка, пластиковая скоба", rateKey: "makeTintPlastic" },
+      { id: "clear-metal", title: "Прозрачная плёнка, металлическая скоба", rateKey: "makeClearMetal" },
+      { id: "tint-metal", title: "Тонированная плёнка, металлическая скоба", rateKey: "makeTintMetal" },
+    ];
+
+    function defaultMakeId(job) {
+      const ids = fastenerIds(job && job.fastener);
+      const plastic = ids.includes("plastic") || ids.includes("strap");
+      const metal = ids.includes("metal");
+      if (plastic === metal) return null;
+      const tinted = job && job.film === "тонированная";
+      if (plastic) return tinted ? "tint-plastic" : "clear-plastic";
+      return tinted ? "tint-metal" : "clear-metal";
+    }
+
+    function variantTitle(job, id) {
+      const variant = MAKE_VARIANTS.find((item) => item.id === id);
+      if (!variant) return "вариант не выбран";
+      const ids = fastenerIds(job && job.fastener);
+      if ((id === "clear-plastic" || id === "tint-plastic") && ids.includes("strap") && !ids.includes("plastic") && id === defaultMakeId(job)) {
+        return variant.title.replace("пластиковая скоба", "ремешковый крепёж");
+      }
+      return variant.title;
+    }
+
+    function variantRate(id, rate) {
+      const variant = MAKE_VARIANTS.find((item) => item.id === id);
+      if (!variant) return null;
+      return num(rate[variant.rateKey]) ?? num(rate.make);
+    }
+
+    function extraMakeIds(opening, base) {
+      const ids = Array.isArray(opening.extraMakes) ? opening.extraMakes : [];
+      return ids.filter((id) => id !== base && MAKE_VARIANTS.some((item) => item.id === id));
+    }
+
+    function fixedCost(totals, rate) {
+      const rows = [
+        { amount: totals.calcArea, rate: num(rate.mount) },
+        { amount: totals.beamM, rate: num(rate.beam) },
+        { amount: totals.zipM, rate: num(rate.zip) },
+        { amount: totals.weightM, rate: num(rate.weight) },
+      ];
+      let total = 0;
+      let priced = 0;
+      rows.forEach((row) => {
+        if (row.rate == null) return;
+        total += row.amount * row.rate;
+        priced += 1;
+      });
+      return { total, missing: priced < rows.length };
+    }
+
+    function variantRows(job, totals) {
+      const base = defaultMakeId(job);
+      if (!base) return [];
+      const choices = job.openings.map((opening) => [base, ...extraMakeIds(opening, base)]);
+      if (!choices.some((list) => list.length > 1)) return [];
+      const rate = prices();
+      const fixed = fixedCost(totals, rate);
+      const overlapMm = totals.overlapMm;
+      const areas = job.openings.map((opening) => openingCalc(opening, overlapMm).calcArea);
+      const combos = choices.reduce((rows, list) => rows.flatMap((row) => list.map((id) => row.concat(id))), [[]]);
+      return combos.map((combo, index) => {
+        let make = 0;
+        let makeMissing = false;
+        combo.forEach((id, openingIndex) => {
+          const price = variantRate(id, rate);
+          if (price == null) makeMissing = true;
+          else make += areas[openingIndex] * price;
+        });
+        const parts = combo.map((id, openingIndex) => "Окно " + (openingIndex + 1) + ": " + variantTitle(job, id));
+        const total = makeMissing ? null : make + fixed.total;
+        return {
+          title: index === 0 ? "Основной вариант" : "Вариант " + (index + 1),
+          detail: parts.join("; "),
+          makeText: makeMissing ? "ставка не задана" : money(make),
+          totalText: total == null ? "не считается" : money(total) + (fixed.missing ? ", без части ставок" : ""),
+        };
+      });
+    }
+
+    function costLines(totals, job) {
+      const rate = prices();
+      const made = makeChoice(job, rate);
+      const rows = [
+        { name: made.name, qty: areaText(totals.calcArea), rate: made.rate, note: made.note, unit: "м²", amount: totals.calcArea },
+        { name: "Монтаж", qty: areaText(totals.calcArea), rate: num(rate.mount), unit: "м²", amount: totals.calcArea },
+        { name: "Брус", qty: meterText(totals.beamM), rate: num(rate.beam), unit: "м", amount: totals.beamM },
+        { name: "Молния", qty: meterText(totals.zipM), rate: num(rate.zip), unit: "м", amount: totals.zipM },
+        { name: "Утяжелитель", qty: meterText(totals.weightM), rate: num(rate.weight), unit: "м", amount: totals.weightM },
+      ];
+      let total = 0;
+      let priced = 0;
+      const items = rows.map((row) => {
+        if (row.note) return { name: row.name, qty: row.qty, price: row.note, sum: "—" };
+        if (row.rate == null) return { name: row.name, qty: row.qty, price: "не задана", sum: "—" };
+        const sum = row.amount * row.rate;
+        total += sum;
+        priced += 1;
+        return { name: row.name, qty: row.qty, price: money(row.rate), sum: money(sum) };
+      });
+      const lines = items.map((item) => item.name + ": " + item.qty + ", цена " + item.price + ", сумма " + item.sum);
+      return { lines, items, total: priced ? total : null, missing: priced < rows.length };
+    }
+
+    function jobTotals(job) {
+      const overlapMm = Math.max(0, cmToMm(job.overlapCm) || 0);
+      let panelArea = 0, openArea = 0, calcArea = 0, zipM = 0, beamM = 0, weightM = 0, skews = 0;
+      for (const opening of job.openings) {
+        const calc = openingCalc(opening, overlapMm);
+        panelArea += calc.panelArea;
+        openArea += calc.openArea;
+        calcArea += calc.calcArea;
+        zipM += calc.zipM;
+        beamM += beamMeters(opening);
+        weightM += weightMeters(opening);
+        if (calc.skew) skews += 1;
+      }
+      const totals = { overlapMm, panelArea, openArea, calcArea, zipM, beamM, weightM, skews };
+      const cost = costLines(totals, job);
+      totals.estimate = cost.total;
+      totals.costLines = cost.lines;
+      totals.costItems = cost.items;
+      totals.costMissing = cost.missing;
+      totals.variantRows = variantRows(job, totals);
+      totals.strapRows = job.openings.map((opening, index) => {
+        const geom = ZamerDraw.buildGeometry(opening);
+        const width = geom.metrics.widthCm;
+        return { no: index + 1, width, count: width ? Math.round(width / 100) : null };
+      });
+      totals.straps = totals.strapRows.reduce((sum, row) => sum + (row.count || 0), 0);
+      totals.strapsKnown = totals.strapRows.every((row) => row.count != null);
+      return totals;
+    }
+
+    function blankOpening(index) {
+      return {
+        id: uid(),
+        name: "Проём " + index,
+        shape: "rect",
+        dims: { bottom: "", top: "", left: "", right: "" },
+        edgingTop: "5",
+        edgingBottom: "5",
+        edgingLeft: "5",
+        edgingRight: "5",
+        edgeEdging: {},
+        zippers: [],
+        skirtHeight: "",
+        weights: "",
+        fasteners: [],
+        fastenTop: "",
+        fastenSides: "",
+        fastenBottom: "",
+        cutouts: [],
+        rails: [],
+        extraMakes: [],
+        extraOpen: false,
+        sketchNo: String(index),
+        kit: "нет",
+        beamSides: [],
+        custom: null,
+        d1: "", d2: "",
+        rail: "",
+        note: "",
+        photo: "",
+      };
+    }
+
+    function blankJob() {
+      const today = new Date();
+      const iso = today.toISOString().slice(0, 10);
+      return {
+        id: uid(),
+        updated: Date.now(),
+        contractNo: "",
+        jobDate: iso,
+        phone: "+7 ",
+        address: "",
+        measurer: "",
+        overlapCm: "5",
+        film: "прозрачная",
+        fastener: [],
+        edging: "",
+        mountOverlap: "да",
+        weights: "",
+        straps: "",
+        kit: "нет",
+        beamSides: [],
+        openings: [],
+        overlaps: [],
+        sketch: [],
+        wizard: "sketch",
+      };
+    }
+
+    function orderNumber(job, value) {
+      const raw = String(value || "").trim();
+      if (!raw) return "";
+      if (job.openings.some((_, index) => String(index + 1) === raw)) return raw;
+      const found = job.openings.findIndex((opening) => String(opening.sketchNo || "").trim() === raw);
+      return found >= 0 ? String(found + 1) : raw;
+    }
+
+    function current() { return jobs.find((job) => job.id === currentId); }
+    window.__zamerCurrent = current;
+
+    function show(view) {
+      document.getElementById("listView").classList.toggle("hidden", view !== "list");
+      document.getElementById("jobView").classList.toggle("hidden", view !== "job");
+      document.getElementById("settingsView").classList.toggle("hidden", view !== "settings");
+      document.getElementById("totalBar").classList.toggle("hidden", view !== "job");
+      document.getElementById("homeBtn").classList.toggle("hidden", view === "list");
+    }
+
+    function compressPhoto(file) {
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        const url = URL.createObjectURL(file);
+        image.onload = () => {
+          const scale = Math.min(1, 900 / Math.max(image.width, image.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL("image/jpeg", 0.72));
+        };
+        image.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("photo"));
+        };
+        image.src = url;
+      });
+    }
+
+    function renderList() {
+      const root = document.getElementById("jobList");
+      if (!jobs.length) {
+        root.innerHTML = "<p class='muted'>Замеров пока нет. Новый лист сохраняется на этом телефоне или планшете.</p>";
+        return;
+      }
+      root.innerHTML = jobs.slice().sort((a, b) => b.updated - a.updated).map((job) => {
+        const totals = jobTotals(job);
+        const title = job.address || (job.contractNo ? "Договор " + job.contractNo : "Без имени");
+        return `<button class="job" type="button" data-id="${job.id}"><b>${escapeHtml(title)}</b><span class="muted">${escapeHtml(job.address || "адрес не указан")} · ${totals.panelArea.toFixed(2).replace(".", ",")} м² · проёмов ${job.openings.length}</span></button>`;
+      }).join("");
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+    }
+
+    function field(id) { return document.getElementById(id); }
+
+    function fastenerIds(value) {
+      if (Array.isArray(value)) return value.filter((id) => FASTENER_TYPES.some((item) => item[0] === id));
+      return [];
+    }
+
+    function beamText(source) {
+      if (!source || source.kit !== "да") return "нет";
+      const names = { left: "слева", right: "справа", top: "сверху", bottom: "снизу" };
+      const sides = (source.beamSides || []).map((side) => names[side]).filter(Boolean);
+      return sides.length ? "да, " + sides.join(", ") : "да";
+    }
+
+    function jobBeamText(job) {
+      if (!job || !job.openings.length) return beamText(job);
+      const bits = job.openings.map((opening, index) => (index + 1) + ": " + beamText(opening.kit ? opening : job));
+      return bits.join("; ");
+    }
+
+    function fastenerText(value) {
+      const ids = fastenerIds(value);
+      if (!ids.length) return "не указано";
+      return FASTENER_TYPES.filter((item) => ids.includes(item[0])).map((item) => item[1]).join(", ");
+    }
+
+    function jobOverlapMm(job) {
+      return Math.max(0, cmToMm(job && job.overlapCm) || 50);
+    }
+
+    function fillJob(job) {
+      field("contractNo").value = job.contractNo;
+      field("jobDate").value = job.jobDate;
+      field("phone").value = job.phone;
+      field("address").value = job.address;
+      field("film").value = job.film;
+      const chosen = fastenerIds(job.fastener);
+      document.querySelectorAll("[data-fastener]").forEach((box) => { box.checked = chosen.includes(box.dataset.fastener); });
+      field("edging").value = job.edging;
+      sketchStrokes = job.sketch || [];
+      if (!Array.isArray(job.overlaps)) job.overlaps = [];
+      job.overlaps.forEach((pair) => {
+        pair.left = orderNumber(job, pair.left);
+        pair.right = orderNumber(job, pair.right);
+      });
+      job.openings.forEach((opening, index) => {
+        opening.sketchNo = String(index + 1);
+      });
+      if (!job.openings.length && job.wizard !== "sketch" && job.wizard !== "order") job.wizard = "count";
+      else if (job.openings.length && (job.wizard == null || job.wizard === "" || job.wizard === "count")) job.wizard = "assembly";
+      field("openingCount").value = job.openings.length ? String(job.openings.length) : "";
+      showWizard(job);
+      drawPad(field("sketch"), sketchStrokes, true);
+      renderSummary(job);
+    }
+
+    function readJob(job) {
+      job.contractNo = field("contractNo").value.trim();
+      job.jobDate = field("jobDate").value;
+      job.phone = field("phone").value.trim();
+      job.address = field("address").value.trim();
+      if (!job.overlapCm) job.overlapCm = "5";
+      job.film = field("film").value;
+      job.fastener = [...document.querySelectorAll("[data-fastener]:checked")].map((box) => box.dataset.fastener);
+      job.edging = field("edging").value.trim();
+      job.sketch = sketchStrokes;
+      job.updated = Date.now();
+    }
+
+    function calcLine(opening, overlapMm) {
+      const calc = openingCalc(opening, overlapMm);
+      const size = calc.panelW ? `${mmToCm(calc.panelW)} × ${mmToCm(calc.panelH)} см` : "размеры не полные";
+      return `Чистая площадь: <b>${areaText(calc.panelArea)}</b>. Расчётная площадь: <b>${areaText(calc.calcArea)}</b>. Полотно: <b>${size}</b>.`
+        + (opening.skirtHeight ? ` Юбка ${escapeHtml(opening.skirtHeight)} см.` : "")
+        + (opening.cutouts && opening.cutouts.length ? ` Вырезов: ${opening.cutouts.length}.` : "");
+    }
+
+    function openingCountValue(id) {
+      const value = Math.round(num(field(id).value) || 0);
+      return value >= 1 && value <= 30 ? value : 0;
+    }
+
+    function syncOpeningCount(job, count) {
+      while (job.openings.length < count) job.openings.push(blankOpening(job.openings.length + 1));
+      if (job.openings.length > count) job.openings = job.openings.slice(0, count);
+      field("openingCount").value = String(count);
+    }
+
+    function showWizard(job) {
+      const step = job.wizard == null || job.wizard === "" ? (job.openings.length ? "assembly" : "sketch") : job.wizard
+      job.wizard = step;
+      const openingIndex = typeof step === "number" ? step : -1;
+      field("sketchCard").classList.toggle("hidden", step !== "sketch" && step !== "assembly");
+      field("sketchNext").classList.toggle("hidden", step !== "sketch");
+      field("countStep").classList.toggle("hidden", step !== "count");
+      field("orderStep").classList.toggle("hidden", step !== "order");
+      field("openingStep").classList.toggle("hidden", openingIndex < 0);
+      field("assemblyStep").classList.toggle("hidden", step !== "assembly");
+      field("overlapCard").classList.toggle("hidden", step !== "assembly" || job.openings.length < 2);
+      field("strapsCard").classList.toggle("hidden", step !== "assembly");
+      field("summary").classList.toggle("hidden", step !== "assembly");
+      document.getElementById("wizardNav").classList.toggle("hidden", step === "count" || step === "sketch");
+      field("jobActions").classList.toggle("hidden", step !== "assembly");
+      field("wizardBack").disabled = step === "sketch";
+      field("wizardNext").textContent = step === "assembly" ? "К проёмам" : (openingIndex === job.openings.length - 1 ? "Чертёж в сборе" : "Далее");
+      if (step === "sketch" || step === "assembly") drawPad(field("sketch"), sketchStrokes, true);
+      if (openingIndex >= 0) {
+        field("openingProgress").textContent = "Проём " + (openingIndex + 1) + " из " + job.openings.length + ". У этого проёма свои условия.";
+        renderOpenings(job, openingIndex);
+      } else {
+        field("openings").innerHTML = "";
+      }
+      if (step === "assembly") renderAssembly(job);
+      renderSummary(job);
+      window.scrollTo(0, 0);
+    }
+
+    function renderOverlaps(job) {
+      if (!Array.isArray(job.overlaps)) job.overlaps = [];
+      field("overlapRows").innerHTML = job.overlaps.map((pair, index) => `<div class="overlap-row">
+          <div><label>Левое окно</label><input data-overlap-left="${index}" inputmode="numeric" value="${escapeHtml(pair.left || "")}" placeholder="номер" aria-label="Номер левого окна"></div>
+          <div><label>Правое окно</label><input data-overlap-right="${index}" inputmode="numeric" value="${escapeHtml(pair.right || "")}" placeholder="номер" aria-label="Номер правого окна"></div>
+          <button class="ghost noprint" data-del-overlap="${index}" type="button">Убрать</button>
+        </div>`).join("");
+    }
+
+    function renderAssembly(job, keepOverlaps) {
+      const grid = field("assembly");
+      const groups = ZamerDraw.overlapGroups(job);
+      grid.classList.toggle("many", groups.length > 1 && groups.every((group) => group.length === 1));
+      if (!keepOverlaps) renderOverlaps(job);
+      grid.innerHTML = job.openings.length ? `<div class="assembly-item sheet" data-assembly-sheet="1">
+          <h3>Чертёж в сборе</h3>
+          <div class="stage"><div class="stage-main"></div></div>
+        </div>` : "";
+      requestAnimationFrame(() => ZamerDraw.paintAll());
+    }
+
+    function extraMakeBlock(job, opening) {
+      const base = defaultMakeId(job);
+      const chosen = extraMakeIds(opening, base);
+      const options = MAKE_VARIANTS.filter((item) => item.id !== base).map((item) => `<label><input type="checkbox" data-extra-make="${item.id}" ${chosen.includes(item.id) ? "checked" : ""}> ${escapeHtml(item.title)}</label>`).join("");
+      const body = !base
+        ? `<p class="muted">Сначала выберите плёнку и один вид крепления: пластиковую скобу, ремешок или металлическую скобу.</p>`
+        : `<div class="pick">${options}</div>`;
+      return `<button class="ghost noprint" data-extra-cost type="button" style="width:100%;margin-top:8px">${opening.extraOpen ? "Скрыть доп. стоимость" : "Рассчитать доп. стоимость"}</button>
+        <div class="${opening.extraOpen ? "" : "hidden"}" data-extra-box>${opening.extraOpen ? body : ""}</div>`;
+    }
+
+    function renderOpenings(job, onlyIndex) {
+      const overlapMm = jobOverlapMm(job);
+      if (onlyIndex == null && typeof job.wizard === "number") onlyIndex = job.wizard;
+      const list = onlyIndex == null ? job.openings : job.openings.filter((_, index) => index === onlyIndex);
+      field("openings").innerHTML = list.map((opening) => {
+        ZamerDraw.ensureOpening(opening);
+        const geom = ZamerDraw.buildGeometry(opening);
+        const shapes = ZamerDraw.SHAPES.map((shape) => `<button class="shape-btn${opening.shape === shape.id ? " active" : ""}" type="button" data-shape="${shape.id}" title="${escapeHtml(shape.title)}">${ZamerDraw.iconSvg(shape.id)}<span>${escapeHtml(shape.short)}</span></button>`).join("");
+        const sideOptions = (value) => ["top", "bottom", "left", "right"].map((side) => {
+          const title = { top: "Верх", bottom: "Низ", left: "Слева", right: "Справа" }[side];
+          return `<option value="${side}" ${value === side ? "selected" : ""}>${title}</option>`;
+        }).join("");
+        const fastenSelect = (key, value, withNone, title) => `<select data-fasten="${key}" aria-label="${title}">
+              <option value="" ${value ? "" : "selected"}>не указан</option>
+              <option value="eyelet" ${value === "eyelet" ? "selected" : ""}>Круглые люверсы</option>
+              <option value="strap" ${value === "strap" ? "selected" : ""}>Скоба или ремешок</option>
+              ${withNone ? `<option value="none" ${value === "none" ? "selected" : ""}>Нет крепежа</option>` : ""}
+            </select>`;
+        const cutRows = opening.cutouts.map((cut, index) => `<div class="cut-row">
+            <p class="cut-name">Вырез ${index + 1}</p>
+            <select data-cut-side="${index}" aria-label="Сторона выреза">${sideOptions(cut.side)}</select>
+            <input data-cut-offset="${index}" inputmode="decimal" value="${escapeHtml(cut.offset || "")}" placeholder="отступ, см" aria-label="Отступ выреза">
+            <input data-cut-width="${index}" inputmode="decimal" value="${escapeHtml(cut.width || "")}" placeholder="ширина, см" aria-label="Ширина выреза">
+            <input data-cut-depth="${index}" inputmode="decimal" value="${escapeHtml(cut.depth || "")}" placeholder="глубина, см" aria-label="Глубина выреза">
+            <button class="ghost noprint" data-del-cut="${index}" type="button">Убрать вырез</button>
+          </div>`).join("");
+        const railRows = (opening.rails || []).map((rail, index) => `<div class="rail-card">
+            <p class="cut-name">Перила ${index + 1}</p>
+            <div class="grid3">
+              <div><label>Отступ слева, см</label><input data-rail-offset="${index}" inputmode="decimal" value="${escapeHtml(rail.offset || "")}" placeholder="слева" aria-label="Отступ перил слева, см"></div>
+              <div><label>Ширина, см</label><input data-rail-width="${index}" inputmode="decimal" value="${escapeHtml(rail.width || "")}" placeholder="ширина" aria-label="Ширина перил, см"></div>
+              <div><label>Высота, см</label><input data-rail-height="${index}" inputmode="decimal" value="${escapeHtml(rail.height || "")}" placeholder="высота" aria-label="Высота перил, см"></div>
+            </div>
+            <label>Крепёж</label>
+            <select data-rail-fasten="${index}" aria-label="Крепёж перил">
+              <option value="" ${rail.fasten ? "" : "selected"}>не указан</option>
+              <option value="eyelet" ${rail.fasten === "eyelet" ? "selected" : ""}>Круглые люверсы</option>
+              <option value="strap" ${rail.fasten === "strap" ? "selected" : ""}>Скоба или ремешок</option>
+              <option value="none" ${rail.fasten === "none" ? "selected" : ""}>Нет крепежа</option>
+            </select>
+            <button class="ghost noprint" data-del-rail="${index}" type="button" style="width:100%;margin-top:8px">Убрать перила</button>
+          </div>`).join("");
+        const zipRows = opening.zippers.map((zip, index) => `<div class="zip-card">
+            <div class="grid2">
+              <div><label>Количество, шт.</label><input data-zip-count="${index}" inputmode="numeric" value="${escapeHtml(zip.count || "1")}" aria-label="Количество молний"></div>
+              <div><label>Высота, см</label><input data-zip-height="${index}" inputmode="decimal" value="${escapeHtml(zip.height || "")}" placeholder="обязательно" aria-label="Высота молнии, см" required></div>
+            </div>
+            <button class="ghost zip-center${zip.center !== false ? " active" : ""}" data-zip-center="${index}" type="button">По центру</button>
+            <div class="grid2 zip-offsets${zip.center !== false ? " hidden" : ""}">
+              <div><label>Отступ слева, см</label><input data-zip-left="${index}" inputmode="decimal" value="${escapeHtml(zip.offsetLeft || "")}" placeholder="слева" aria-label="Отступ молнии слева, см"></div>
+              <div><label>Отступ справа, см</label><input data-zip-right="${index}" inputmode="decimal" value="${escapeHtml(zip.offsetRight || "")}" placeholder="справа" aria-label="Отступ молнии справа, см"></div>
+            </div>
+            <div class="zip-gap${Math.max(1, Math.round(num(zip.count) || 1)) > 1 ? "" : " hidden"}">
+              <label>Расстояние между молниями, см</label>
+              <input data-zip-gap="${index}" inputmode="decimal" value="${escapeHtml(zip.gap || "")}" placeholder="между молниями" aria-label="Расстояние между молниями, см">
+            </div>
+            <button class="ghost noprint" data-del-zip="${index}" type="button" style="width:100%;margin-top:8px">Убрать молнию</button>
+          </div>`).join("");
+        const customTools = opening.shape === "custom"
+          ? `<div class="row noprint" style="margin-top:8px"><button class="ghost" data-add-point type="button">Добавить угол</button><button class="ghost" data-del-point type="button">Убрать угол</button></div><p class="muted">Потяните точки, чтобы изменить контур. У каждой линии свой размер.</p>`
+          : "";
+        return `<div class="opening" data-opening="${opening.id}">
+          <label>Название</label><input data-k="name" value="${escapeHtml(opening.name)}">
+          <p class="shape-title">${escapeHtml(ZamerDraw.shapeTitle(opening.shape))}</p>
+          <div class="shapes" aria-label="Форма проёма">${shapes}</div>
+          <p class="muted">Снаружи контур окантовки, внутри световой проём. У ширины окантовка стоит слева и справа от размера, у высоты — сверху и снизу и тоже повёрнута вдоль стороны.</p>
+          <div class="stage"></div>
+          ${customTools}
+          <label>Наличие бруса</label>
+          <select data-opening-kit="${opening.id}">
+            <option value="нет" ${opening.kit !== "да" ? "selected" : ""}>нет</option>
+            <option value="да" ${opening.kit === "да" ? "selected" : ""}>да</option>
+          </select>
+          <div class="pick${opening.kit === "да" ? "" : " hidden"}" data-beam-box="${opening.id}">
+            <label><input type="checkbox" data-opening-beam="left" ${ (opening.beamSides || []).includes("left") ? "checked" : ""}> Слева</label>
+            <label><input type="checkbox" data-opening-beam="right" ${ (opening.beamSides || []).includes("right") ? "checked" : ""}> Справа</label>
+            <label><input type="checkbox" data-opening-beam="top" ${ (opening.beamSides || []).includes("top") ? "checked" : ""}> Сверху</label>
+            <label><input type="checkbox" data-opening-beam="bottom" ${ (opening.beamSides || []).includes("bottom") ? "checked" : ""}> Снизу</label>
+          </div>
+          <label>Юбка снизу, см</label>
+          <input data-k="skirtHeight" inputmode="decimal" value="${escapeHtml(opening.skirtHeight || "")}" placeholder="нет юбки">
+          <label>Утяжелитель</label>
+          <input data-k="weights" value="${escapeHtml(opening.weights || "")}" placeholder="нет или сколько">
+          <p class="muted">Круг — круглый люверс, полоска — скоба или ремешок вдоль линии окна по центру окантовки, крестик — крепежа нет.</p>
+          <label>Крепёж сверху</label>
+          ${fastenSelect("fastenTop", opening.fastenTop, false, "Крепёж сверху")}
+          <label>Крепёж слева и справа</label>
+          ${fastenSelect("fastenSides", opening.fastenSides, true, "Крепёж слева и справа")}
+          <label>Крепёж снизу</label>
+          ${fastenSelect("fastenBottom", opening.fastenBottom, true, "Крепёж снизу")}
+          <button class="ghost noprint" data-add-cut type="button" style="width:100%;margin-top:8px">Добавить вырез</button>
+          <p class="muted">Отступ выреза: сверху и снизу — от левого края, на боках — от низа.</p>
+          ${cutRows}
+          <button class="ghost noprint" data-add-zip type="button" style="width:100%;margin-top:8px">Добавить молнию</button>
+          ${zipRows}
+          <button class="ghost noprint" data-add-rail type="button" style="width:100%;margin-top:8px">Добавить перила</button>
+          <p class="muted">Перила стоят снизу проёма. Отступ считается от левого края.</p>
+          ${railRows}
+          <label>Пометки</label><input data-k="note" value="${escapeHtml(opening.note || "")}" placeholder="светильник, выступ, сторона молнии">
+          <label>Фото проёма</label>
+          <input class="noprint" data-photo="1" type="file" accept="image/*" capture="environment">
+          ${opening.photo ? `<p><img src="${opening.photo}" alt="Фото проёма" style="width:100%;border-radius:12px"></p>` : ""}
+          <p data-calc>${calcLine(opening, overlapMm)}</p>
+          ${extraMakeBlock(job, opening)}
+          <button class="ghost noprint" data-del="${opening.id}" type="button">Удалить проём</button>
+        </div>`;
+      }).join("");
+      requestAnimationFrame(() => ZamerDraw.paintAll());
+    }
+
+    function refreshOpening(box, opening) {
+      const note = box.querySelector("[data-calc]");
+      if (note) note.innerHTML = calcLine(opening, jobOverlapMm(current()));
+      ZamerDraw.paintStage(box, opening);
+    }
+
+    function renderSummary(job) {
+      const totals = jobTotals(job);
+      field("barArea").textContent = totals.panelArea.toFixed(2).replace(".", ",") + " м²";
+      field("strapsTotal").textContent = String(totals.straps);
+      field("strapsDetail").textContent = totals.strapRows.map((row) => row.count == null
+        ? "Окно " + row.no + ": ширина не указана"
+        : "Окно " + row.no + ": " + String(row.width).replace(".", ",") + " см, " + row.count + " шт.").join("; ");
+      const costHtml = `<div class="cost-scroll"><table class="cost-table"><thead><tr><th>Позиция</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr></thead><tbody>${(totals.costItems || []).map((item) => `<tr><td>${escapeHtml(item.name)}</td><td class="num">${escapeHtml(item.qty)}</td><td class="num">${escapeHtml(item.price)}</td><td class="num">${escapeHtml(item.sum)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="3"><b>Итого</b></td><td class="num"><b>${totals.estimate == null ? "—" : escapeHtml(money(totals.estimate))}</b></td></tr></tfoot></table></div>`;
+      const totalLine = totals.estimate == null
+        ? "Общая стоимость не считается: ставки не заданы."
+        : "Общая стоимость: " + money(totals.estimate) + (totals.costMissing ? ". Не все позиции вошли в сумму." : ".");
+      const variantHtml = totals.variantRows.length
+        ? `<p><b>Все варианты стоимости</b></p><div class="cost-scroll"><table class="cost-table"><thead><tr><th>Вариант</th><th>Изготовление</th><th>Итого</th></tr></thead><tbody>${totals.variantRows.map((row) => `<tr><td><b>${escapeHtml(row.title)}</b><br>${escapeHtml(row.detail)}</td><td class="num">${escapeHtml(row.makeText)}</td><td class="num">${escapeHtml(row.totalText)}</td></tr>`).join("")}</tbody></table></div>`
+        : "";
+      field("summary").innerHTML = `<b>Итог замера</b>
+        <p>Проёмов: ${job.openings.length}.</p>
+        <p>Чистая площадь, полотна с припуском: ${areaText(totals.panelArea)}.</p>
+        <p>Расчётная площадь: ${areaText(totals.calcArea)}.</p>
+        <p>Ремешки для рулона: ${totals.straps} шт.</p>
+        <p><b>Основная стоимость</b></p>
+        ${costHtml}
+        <p><b>${escapeHtml(totalLine)}</b></p>
+        ${variantHtml}`;
+    }
+
+    function persist() {
+      const job = current();
+      if (!job) return;
+      readJob(job);
+      saveJobs();
+      renderSummary(job);
+    }
+
+    function openJob(id) {
+      currentId = id;
+      fillJob(current());
+      show("job");
+      window.scrollTo(0, 0);
+    }
+
+    const SKETCH_STEP = 30;
+
+    function sketchNode(point) {
+      return {
+        x: Math.round(point.x / SKETCH_STEP) * SKETCH_STEP,
+        y: Math.round(point.y / SKETCH_STEP) * SKETCH_STEP,
+      };
+    }
+
+    function sketchEnds(stroke) {
+      if (stroke && stroke.a && stroke.b) return [stroke.a, stroke.b];
+      if (Array.isArray(stroke) && stroke.length > 1) return [stroke[0], stroke[stroke.length - 1]];
+      return null;
+    }
+
+    function sketchNum(stroke) {
+      if (!stroke || Array.isArray(stroke)) return "";
+      return String(stroke.num || "").trim();
+    }
+
+    function sketchTick(ctx, from, to, at) {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const px = (-dy / len) * 11;
+      const py = (dx / len) * 11;
+      ctx.beginPath();
+      ctx.moveTo(at.x - px, at.y - py);
+      ctx.lineTo(at.x + px, at.y + py);
+      ctx.stroke();
+    }
+
+    function sketchLabelPoint(ends) {
+      const mx = (ends[0].x + ends[1].x) / 2;
+      const my = (ends[0].y + ends[1].y) / 2;
+      const dx = ends[1].x - ends[0].x;
+      const dy = ends[1].y - ends[0].y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { x: mx + (-dy / len) * 18, y: my + (dx / len) * 18 };
+    }
+
+    function syncSketchNums() {
+      const canvas = field("sketch");
+      const host = field("sketchNums");
+      if (!canvas || !host) return;
+      const rect = canvas.getBoundingClientRect();
+      const pad = canvas.parentElement.getBoundingClientRect();
+      if (host.children.length !== sketchStrokes.length) {
+        host.innerHTML = "";
+        sketchStrokes.forEach((stroke, index) => {
+          const input = document.createElement("input");
+          input.className = "sketch-num";
+          input.inputMode = "numeric";
+          input.placeholder = "№";
+          input.setAttribute("aria-label", "Номер отрезка");
+          input.value = sketchNum(stroke);
+          input.addEventListener("input", () => {
+            if (!sketchStrokes[index] || Array.isArray(sketchStrokes[index])) return;
+            sketchStrokes[index].num = input.value.trim();
+            drawPad(canvas, sketchStrokes, true);
+            persist();
+          });
+          input.addEventListener("pointerdown", (event) => event.stopPropagation());
+          host.appendChild(input);
+        });
+      }
+      sketchStrokes.forEach((stroke, index) => {
+        const input = host.children[index];
+        const ends = sketchEnds(stroke);
+        if (!input || !ends) return;
+        const point = sketchLabelPoint(ends);
+        input.style.left = (rect.left - pad.left + point.x * rect.width / canvas.width) + "px";
+        input.style.top = (rect.top - pad.top + point.y * rect.height / canvas.height) + "px";
+        if (document.activeElement !== input) input.value = sketchNum(stroke);
+      });
+    }
+
+    function drawPad(canvas, strokes, grid, preview) {
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (grid) {
+        ctx.strokeStyle = "#eadfce";
+        ctx.lineWidth = 1;
+        for (let x = 0; x <= canvas.width; x += SKETCH_STEP) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
+        for (let y = 0; y <= canvas.height; y += SKETCH_STEP) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
+        ctx.fillStyle = "#cbbba8";
+        for (let x = 0; x <= canvas.width; x += SKETCH_STEP) {
+          for (let y = 0; y <= canvas.height; y += SKETCH_STEP) {
+            ctx.beginPath();
+            ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.strokeStyle = "#241c16";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "butt";
+      ctx.lineJoin = "round";
+      strokes.forEach((stroke) => {
+        const ends = sketchEnds(stroke);
+        if (!ends) return;
+        ctx.beginPath();
+        ctx.moveTo(ends[0].x, ends[0].y);
+        if (Array.isArray(stroke) && !stroke.a) {
+          for (const point of stroke.slice(1)) ctx.lineTo(point.x, point.y);
+        } else {
+          ctx.lineTo(ends[1].x, ends[1].y);
+        }
+        ctx.stroke();
+        ctx.lineWidth = 2.4;
+        sketchTick(ctx, ends[0], ends[1], ends[0]);
+        sketchTick(ctx, ends[0], ends[1], ends[1]);
+        ctx.lineWidth = 3;
+        const label = sketchNum(stroke);
+        if (label) {
+          const point = sketchLabelPoint(ends);
+          ctx.fillStyle = "#fff";
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#8d3c22";
+          ctx.font = "700 16px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, point.x, point.y);
+        }
+      });
+      if (preview && preview.a && preview.b) {
+        ctx.save();
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = "#8d3c22";
+        ctx.lineCap = "butt";
+        ctx.beginPath();
+        ctx.moveTo(preview.a.x, preview.a.y);
+        ctx.lineTo(preview.b.x, preview.b.y);
+        ctx.stroke();
+        if (preview.a.x !== preview.b.x || preview.a.y !== preview.b.y) {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 2.4;
+          sketchTick(ctx, preview.a, preview.b, preview.a);
+          sketchTick(ctx, preview.a, preview.b, preview.b);
+        }
+        ctx.restore();
+      }
+      if (canvas.id === "sketch") syncSketchNums();
+    }
+
+    function bindPad(canvas, getStrokes, grid) {
+      let start = null;
+      let preview = null;
+      function point(event) {
+        const rect = canvas.getBoundingClientRect();
+        return sketchNode({
+          x: (event.clientX - rect.left) * (canvas.width / rect.width),
+          y: (event.clientY - rect.top) * (canvas.height / rect.height),
+        });
+      }
+      canvas.addEventListener("pointerdown", (event) => {
+        start = point(event);
+        preview = { a: start, b: start };
+        canvas.setPointerCapture(event.pointerId);
+        drawPad(canvas, getStrokes(), grid, preview);
+      });
+      canvas.addEventListener("pointermove", (event) => {
+        if (!start) return;
+        preview = { a: start, b: point(event) };
+        drawPad(canvas, getStrokes(), grid, preview);
+      });
+      function stop(event) {
+        if (!start) return;
+        const end = event ? point(event) : preview && preview.b;
+        if (end && (end.x !== start.x || end.y !== start.y)) getStrokes().push({ a: start, b: end, num: "" });
+        start = null;
+        preview = null;
+        drawPad(canvas, getStrokes(), grid);
+        persist();
+      }
+      canvas.addEventListener("pointerup", stop);
+      canvas.addEventListener("pointercancel", () => {
+        start = null;
+        preview = null;
+        drawPad(canvas, getStrokes(), grid);
+      });
+    }
+
+    function sheetText(job) {
+      const totals = jobTotals(job);
+      const lines = [
+        "Замер мягких окон",
+        `Договор № ${job.contractNo || "—"} от ${job.jobDate || "—"}`,
+        `Телефон: ${job.phone || "—"}`,
+        `Адрес: ${job.address || "—"}`,
+        `Плёнка: ${job.film}. Окантовка: ${job.edging || "—"}. Крепление: ${fastenerText(job.fastener)}.`,
+        `Наличие бруса: ${jobBeamText(job)}.`,
+        "",
+      ];
+      job.openings.forEach((opening, index) => {
+        const calc = openingCalc(opening, totals.overlapMm);
+        const info = ZamerDraw.describe(opening);
+        lines.push(`${index + 1}. ${opening.name}, ${info.shape}. ${info.dims || "размеры не указаны"}. ${info.edging}. Юбка: ${info.skirt}. Утяжелитель: ${info.weights}. Крепёж: ${info.fasteners}. Вырезы: ${info.cutouts}. Молния: ${info.zips}. Перила: ${info.rails}. Полотно ${calc.panelW ? mmToCm(calc.panelW) : "—"} × ${calc.panelH ? mmToCm(calc.panelH) : "—"} см, ${calc.panelArea.toFixed(2).replace(".", ",")} м²${opening.note ? ", " + opening.note : ""}`);
+      });
+      lines.push("");
+      lines.push(`Ремешки для рулона: ${totals.straps} шт.`);
+      totals.strapRows.forEach((row) => lines.push(row.count == null
+        ? `Окно ${row.no}: ширина не указана`
+        : `Окно ${row.no}: ${String(row.width).replace(".", ",")} см, ${row.count} шт.`));
+      lines.push(`Чистая площадь, полотна с припуском: ${areaText(totals.panelArea)}`);
+      lines.push(`Расчётная площадь: ${areaText(totals.calcArea)}`);
+      lines.push("Основная стоимость");
+      totals.costLines.forEach((line) => lines.push(line));
+      if (totals.estimate != null) lines.push(`Общая стоимость: ${money(totals.estimate)}`);
+      if (totals.variantRows.length) {
+        lines.push("Все варианты стоимости");
+        totals.variantRows.forEach((row) => lines.push(`${row.title}. ${row.detail}. Изготовление: ${row.makeText}. Итого: ${row.totalText}`));
+      }
+      return lines.join("\n");
+    }
+
+    document.getElementById("newBtn").onclick = () => {
+      const job = blankJob();
+      jobs.push(job);
+      saveJobs();
+      openJob(job.id);
+    };
+    document.getElementById("homeBtn").onclick = () => { persist(); renderList(); show("list"); };
+    document.getElementById("listSettings").onclick = () => document.getElementById("settingsBtn").click();
+    document.getElementById("settingsBtn").onclick = () => {
+      const rate = prices();
+      field("priceBeam").value = rate.beam || "";
+      field("priceZip").value = rate.zip || "";
+      field("priceWeight").value = rate.weight || "";
+      field("priceMount").value = rate.mount || "";
+      field("priceMakeTintPlastic").value = rate.makeTintPlastic || "";
+      field("priceMakeClearPlastic").value = rate.makeClearPlastic || "";
+      field("priceMakeTintMetal").value = rate.makeTintMetal || "";
+      field("priceMakeClearMetal").value = rate.makeClearMetal || "";
+      show("settings");
+    };
+    document.getElementById("savePrices").onclick = () => {
+      const saved = prices();
+      localStorage.setItem(priceKey, JSON.stringify({
+        ...saved,
+        beam: field("priceBeam").value.trim(),
+        zip: field("priceZip").value.trim(),
+        weight: field("priceWeight").value.trim(),
+        mount: field("priceMount").value.trim(),
+        makeTintPlastic: field("priceMakeTintPlastic").value.trim(),
+        makeClearPlastic: field("priceMakeClearPlastic").value.trim(),
+        makeTintMetal: field("priceMakeTintMetal").value.trim(),
+        makeClearMetal: field("priceMakeClearMetal").value.trim(),
+      }));
+      if (currentId) { persist(); show("job"); }
+      else { renderList(); show("list"); }
+    };
+    document.getElementById("jobList").onclick = (event) => {
+      const button = event.target.closest("[data-id]");
+      if (button) openJob(button.dataset.id);
+    };
+    function goWizard(job, step) {
+      persist();
+      job.wizard = step;
+      saveJobs();
+      showWizard(job);
+    }
+    document.getElementById("sketchNext").onclick = () => {
+      const job = current();
+      if (job) goWizard(job, "count");
+    };
+    document.getElementById("countBack").onclick = () => {
+      const job = current();
+      if (job) goWizard(job, "sketch");
+    };
+    document.getElementById("countNext").onclick = () => {
+      const job = current();
+      const count = openingCountValue("openingCount");
+      if (!count) { alert("Укажите количество окон от 1 до 30"); return; }
+      syncOpeningCount(job, count);
+      goWizard(job, "order");
+    };
+    document.getElementById("wizardNext").onclick = () => {
+      const job = current();
+      if (!job) return;
+      if (job.wizard === "order") goWizard(job, 0);
+      else if (typeof job.wizard === "number" && job.wizard < job.openings.length - 1) goWizard(job, job.wizard + 1);
+      else if (typeof job.wizard === "number") goWizard(job, "assembly");
+      else goWizard(job, 0);
+    };
+    document.getElementById("wizardBack").onclick = () => {
+      const job = current();
+      if (!job || job.wizard === "sketch") return;
+      if (job.wizard === "order") goWizard(job, "count");
+      else if (job.wizard === "assembly") goWizard(job, job.openings.length - 1);
+      else if (job.wizard === 0) goWizard(job, "order");
+      else goWizard(job, job.wizard - 1);
+    };
+    document.getElementById("openings").addEventListener("input", (event) => {
+      const box = event.target.closest("[data-opening]");
+      if (!box) return;
+      const job = current();
+      const opening = job.openings.find((item) => item.id === box.dataset.opening);
+      ZamerDraw.ensureOpening(opening);
+      if (event.target.dataset.dim) {
+        const key = event.target.dataset.dim;
+        if (event.target.dataset.edging) opening[event.target.dataset.edging] = event.target.value;
+        else if (opening.shape === "square" && (key === "bottom" || key === "top" || key === "left" || key === "right")) {
+          opening.dims.side = event.target.value;
+          opening.dims.bottom = event.target.value;
+          opening.dims.top = event.target.value;
+          opening.dims.left = event.target.value;
+          opening.dims.right = event.target.value;
+        } else opening.dims[key] = event.target.value;
+        persist();
+        refreshOpening(box, opening);
+        return;
+      }
+      if (event.target.dataset.zipHeight != null || event.target.dataset.zipCount != null || event.target.dataset.zipLeft != null || event.target.dataset.zipRight != null || event.target.dataset.zipGap != null) {
+        const zip = opening.zippers[Number(event.target.dataset.zipHeight ?? event.target.dataset.zipCount ?? event.target.dataset.zipLeft ?? event.target.dataset.zipRight ?? event.target.dataset.zipGap)];
+        if (event.target.dataset.zipHeight != null) zip.height = event.target.value;
+        if (event.target.dataset.zipCount != null) {
+          zip.count = event.target.value;
+          const gapBox = event.target.closest(".zip-card").querySelector(".zip-gap");
+          if (gapBox) gapBox.classList.toggle("hidden", Math.max(1, Math.round(num(zip.count) || 1)) < 2);
+        }
+        if (event.target.dataset.zipLeft != null) zip.offsetLeft = event.target.value;
+        if (event.target.dataset.zipRight != null) zip.offsetRight = event.target.value;
+        if (event.target.dataset.zipGap != null) zip.gap = event.target.value;
+        persist();
+        refreshOpening(box, opening);
+        renderSummary(current());
+        return;
+      }
+      if (event.target.dataset.railOffset != null || event.target.dataset.railWidth != null || event.target.dataset.railHeight != null) {
+        const index = Number(event.target.dataset.railOffset ?? event.target.dataset.railWidth ?? event.target.dataset.railHeight);
+        const rail = opening.rails[index];
+        if (!rail) return;
+        if (event.target.dataset.railOffset != null) rail.offset = event.target.value;
+        if (event.target.dataset.railWidth != null) rail.width = event.target.value;
+        if (event.target.dataset.railHeight != null) rail.height = event.target.value;
+        persist();
+        refreshOpening(box, opening);
+        return;
+      }
+      if (event.target.dataset.cutOffset != null || event.target.dataset.cutWidth != null || event.target.dataset.cutDepth != null) {
+        const index = Number(event.target.dataset.cutOffset ?? event.target.dataset.cutWidth ?? event.target.dataset.cutDepth);
+        const cut = opening.cutouts[index];
+        if (event.target.dataset.cutOffset != null) cut.offset = event.target.value;
+        if (event.target.dataset.cutWidth != null) cut.width = event.target.value;
+        if (event.target.dataset.cutDepth != null) cut.depth = event.target.value;
+        persist();
+        refreshOpening(box, opening);
+        return;
+      }
+      if (!event.target.dataset.k) return;
+      opening[event.target.dataset.k] = event.target.value;
+      persist();
+      if (event.target.dataset.k === "skirtHeight" || event.target.dataset.k === "weights") {
+        refreshOpening(box, opening);
+        renderSummary(current());
+        return;
+      }
+      const note = box.querySelector("[data-calc]");
+      if (note) note.innerHTML = calcLine(opening, jobOverlapMm(current()));
+    });
+    document.getElementById("openings").addEventListener("change", async (event) => {
+      const box = event.target.closest("[data-opening]");
+      if (box && (event.target.dataset.fasten != null || event.target.dataset.cutSide != null || event.target.dataset.railFasten != null)) {
+        const job = current();
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.ensureOpening(opening);
+        if (event.target.dataset.fasten != null) opening[event.target.dataset.fasten] = event.target.value;
+        if (event.target.dataset.cutSide != null) opening.cutouts[Number(event.target.dataset.cutSide)].side = event.target.value;
+        if (event.target.dataset.railFasten != null) {
+          const rail = opening.rails[Number(event.target.dataset.railFasten)];
+          if (rail) rail.fasten = event.target.value;
+        }
+        persist();
+        refreshOpening(box, opening);
+        return;
+      }
+      if (!event.target.dataset.photo) return;
+      const file = event.target.files && event.target.files[0];
+      if (!file || !box) return;
+      const job = current();
+      const opening = job.openings.find((item) => item.id === box.dataset.opening);
+      try {
+        opening.photo = await compressPhoto(file);
+        saveJobs();
+        renderOpenings(job);
+      } catch (error) {
+        alert("Фото не удалось сохранить");
+      }
+    });
+    document.getElementById("openings").addEventListener("click", (event) => {
+      const box = event.target.closest("[data-opening]");
+      const job = current();
+      if (!job) return;
+      if (box && event.target.closest("[data-extra-cost]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        opening.extraOpen = !opening.extraOpen;
+        saveJobs();
+        renderOpenings(job);
+        const again = document.querySelector(`[data-opening="${opening.id}"] [data-extra-cost]`);
+        if (again) again.scrollIntoView({ block: "center" });
+        return;
+      }
+      const shapeBtn = event.target.closest("[data-shape]");
+      if (shapeBtn && box) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.applyShape(opening, shapeBtn.dataset.shape);
+        saveJobs();
+        renderOpenings(job);
+        renderSummary(job);
+        return;
+      }
+      if (box && event.target.closest("[data-add-cut]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.ensureOpening(opening);
+        opening.cutouts.push({ side: "left", offset: "", width: "", depth: "" });
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      const delCut = event.target.closest("[data-del-cut]");
+      if (box && delCut) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        opening.cutouts.splice(Number(delCut.dataset.delCut), 1);
+        saveJobs();
+        renderOpenings(job);
+        renderSummary(job);
+        return;
+      }
+      if (box && event.target.closest("[data-add-rail]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.ensureOpening(opening);
+        opening.rails.push({ offset: "", width: "", height: "", fasten: "" });
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      const delRail = event.target.closest("[data-del-rail]");
+      if (box && delRail) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        opening.rails.splice(Number(delRail.dataset.delRail), 1);
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      if (box && event.target.closest("[data-add-zip]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.ensureOpening(opening);
+        opening.zippers.push({ count: "1", gap: "", center: true, offsetLeft: "", offsetRight: "", height: "" });
+        saveJobs();
+        renderOpenings(job);
+        renderSummary(job);
+        return;
+      }
+      const zipCenter = event.target.closest("[data-zip-center]");
+      if (box && zipCenter) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.ensureOpening(opening);
+        const zip = opening.zippers[Number(zipCenter.dataset.zipCenter)];
+        zip.center = zip.center === false;
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      const delZip = event.target.closest("[data-del-zip]");
+      if (box && delZip) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        opening.zippers.splice(Number(delZip.dataset.delZip), 1);
+        saveJobs();
+        renderOpenings(job);
+        renderSummary(job);
+        return;
+      }
+      if (box && event.target.closest("[data-add-point]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.addCustomPoint(opening);
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      if (box && event.target.closest("[data-del-point]")) {
+        const opening = job.openings.find((item) => item.id === box.dataset.opening);
+        ZamerDraw.removeCustomPoint(opening);
+        saveJobs();
+        renderOpenings(job);
+        renderSummary(job);
+        return;
+      }
+      const id = event.target.closest("[data-del]") && event.target.closest("[data-del]").dataset.del;
+      if (!id) return;
+      job.openings = job.openings.filter((item) => item.id !== id);
+      if (!job.openings.length) job.openings.push(blankOpening(1));
+      if (typeof job.wizard === "number" && job.wizard >= job.openings.length) job.wizard = job.openings.length - 1;
+      field("openingCount").value = String(job.openings.length);
+      saveJobs();
+      showWizard(job);
+    });
+    document.getElementById("openings").addEventListener("pointerdown", (event) => {
+      const handle = event.target.closest("[data-point]");
+      if (!handle) return;
+      const box = handle.closest("[data-opening]");
+      const stage = box && box.querySelector(".stage");
+      const job = current();
+      if (!stage || !job) return;
+      event.preventDefault();
+      const opening = job.openings.find((item) => item.id === box.dataset.opening);
+      const index = Number(handle.dataset.point);
+      const move = (moveEvent) => {
+        const rect = stage.getBoundingClientRect();
+        const padX = ZamerDraw.PAD_X;
+        const padY = ZamerDraw.PAD_Y;
+        const x = ((moveEvent.clientX - rect.left - padX) / Math.max(40, rect.width - padX * 2)) * 76 + 12;
+        const y = ((moveEvent.clientY - rect.top - padY) / Math.max(40, rect.height - padY * 2)) * 76 + 12;
+        opening.custom.points[index].x = Math.max(4, Math.min(96, x));
+        opening.custom.points[index].y = Math.max(4, Math.min(96, y));
+        ZamerDraw.paintStage(box, opening);
+      };
+      const up = () => {
+        stage.removeEventListener("pointermove", move);
+        stage.removeEventListener("pointerup", up);
+        stage.removeEventListener("pointercancel", up);
+        persist();
+        refreshOpening(box, opening);
+      };
+      stage.setPointerCapture(event.pointerId);
+      stage.addEventListener("pointermove", move);
+      stage.addEventListener("pointerup", up);
+      stage.addEventListener("pointercancel", up);
+    });
+    window.addEventListener("resize", () => {
+      if (currentId) ZamerDraw.paintAll();
+      if (currentId) syncSketchNums();
+    });
+    ["contractNo", "jobDate", "phone", "address", "film", "edging"].forEach((id) => {
+      field(id).addEventListener("input", persist);
+      field(id).addEventListener("change", persist);
+    });
+    document.querySelectorAll("[data-fastener]").forEach((box) => box.addEventListener("change", persist));
+    document.getElementById("openings").addEventListener("change", (event) => {
+      const box = event.target.closest("[data-opening]");
+      const job = current();
+      if (!box || !job) return;
+      const opening = job.openings.find((item) => item.id === box.dataset.opening);
+      if (!opening) return;
+      if (event.target.dataset.extraMake) {
+        const base = defaultMakeId(job);
+        const chosen = extraMakeIds(opening, base);
+        const id = event.target.dataset.extraMake;
+        opening.extraMakes = event.target.checked ? chosen.concat(id) : chosen.filter((item) => item !== id);
+        opening.extraOpen = true;
+        saveJobs();
+        renderSummary(job);
+        return;
+      }
+      if (event.target.dataset.openingKit) {
+        opening.kit = event.target.value === "да" ? "да" : "нет";
+        if (opening.kit !== "да") opening.beamSides = [];
+        saveJobs();
+        renderOpenings(job);
+        return;
+      }
+      if (event.target.dataset.openingBeam) {
+        opening.beamSides = [...box.querySelectorAll("[data-opening-beam]:checked")].map((item) => item.dataset.openingBeam);
+        opening.kit = "да";
+        saveJobs();
+        ZamerDraw.paintStage(box, opening);
+      }
+    });
+    document.getElementById("addOverlap").onclick = () => {
+      const job = current();
+      if (!job) return;
+      if (!Array.isArray(job.overlaps)) job.overlaps = [];
+      job.overlaps.push({ left: "", right: "" });
+      saveJobs();
+      renderAssembly(job);
+    };
+    document.getElementById("overlapRows").addEventListener("input", (event) => {
+      const job = current();
+      if (!job || !Array.isArray(job.overlaps)) return;
+      if (event.target.dataset.overlapLeft != null) job.overlaps[Number(event.target.dataset.overlapLeft)].left = event.target.value.trim();
+      if (event.target.dataset.overlapRight != null) job.overlaps[Number(event.target.dataset.overlapRight)].right = event.target.value.trim();
+      saveJobs();
+      renderAssembly(job, true);
+    });
+    document.getElementById("overlapRows").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-del-overlap]");
+      const job = current();
+      if (!button || !job) return;
+      job.overlaps.splice(Number(button.dataset.delOverlap), 1);
+      saveJobs();
+      renderAssembly(job);
+    });
+    document.getElementById("undoSketch").onclick = () => { sketchStrokes.pop(); drawPad(field("sketch"), sketchStrokes, true); persist(); };
+    document.getElementById("clearSketch").onclick = () => { sketchStrokes = []; drawPad(field("sketch"), sketchStrokes, true); persist(); };
+    document.getElementById("printBtn").onclick = () => { persist(); window.print(); };
+    async function captureAssembly(job) {
+      const box = document.querySelector("[data-assembly-sheet]");
+      const stage = box && box.querySelector(".stage");
+      return [{
+        title: "Чертёж в сборе",
+        canvas: await ZamerPdf.captureAssemblySheet(job),
+      }];
+    }
+
+    document.getElementById("pdfBtn").onclick = async () => {
+      const button = document.getElementById("pdfBtn");
+      persist();
+      const jobNow = current();
+      if (jobNow) {
+        jobNow.wizard = "assembly";
+        showWizard(jobNow);
+      }
+      ZamerDraw.paintAll();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      button.disabled = true;
+      button.textContent = "Собираю PDF…";
+      try {
+        const job = current();
+        const sketch = field("sketch");
+        const made = await ZamerPdf.build(job, {
+          jobTotals,
+          openingCalc,
+          fastenerText,
+          beamText: jobBeamText,
+          money,
+          mmToCm,
+          describe: (opening) => ZamerDraw.describe(opening),
+          sketchCanvas: sketch,
+          hasSketch: sketchStrokes.some((stroke) => sketchEnds(stroke)),
+          assembly: await captureAssembly(job),
+        });
+        await ZamerPdf.saveBlob(made.blob, made.name);
+      } catch (error) {
+        alert("Не удалось собрать PDF");
+      } finally {
+        button.disabled = false;
+        button.textContent = "Скачать PDF";
+      }
+    };
+    document.getElementById("deleteBtn").onclick = () => {
+      if (!confirm("Удалить этот замер с устройства?")) return;
+      jobs = jobs.filter((job) => job.id !== currentId);
+      currentId = null;
+      saveJobs();
+      renderList();
+      show("list");
+    };
+    document.getElementById("shareBtn").onclick = async () => {
+      persist();
+      const text = sheetText(current());
+      try {
+        if (navigator.share) await navigator.share({ title: "Замер мягких окон", text });
+        else { await navigator.clipboard.writeText(text); alert("Текст замера скопирован"); }
+      } catch (error) {
+        if (error && error.name !== "AbortError") alert("Не удалось отправить. Текст можно скопировать после печати.");
+      }
+    };
+
+    bindPad(field("sketch"), () => sketchStrokes, true);
+    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+    const installBtn = field("installBtn");
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    let deferredInstall = null;
+    if (!standalone) installBtn.classList.remove("hidden");
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstall = event;
+      installBtn.classList.remove("hidden");
+    });
+    installBtn.onclick = async () => {
+      if (deferredInstall) {
+        deferredInstall.prompt();
+        await deferredInstall.userChoice;
+        deferredInstall = null;
+        return;
+      }
+      alert("В Chrome нажмите три точки справа вверху, затем «Установить приложение» или «Добавить на главный экран».");
+    };
+    if (location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.hostname.endsWith(".srv.us") || location.port === "8770") {
+      fetch("info.json").then((response) => response.json()).then((info) => {
+        const hint = field("lanHint");
+        if (info.public) {
+          hint.textContent = "Ссылка для установки: " + info.public + ". На телефоне откройте её в Chrome и нажмите «Установить на телефон». Замеры хранятся в браузере этого устройства.";
+        } else if (info.lan) {
+          hint.textContent = "Пока телефон в той же сети Wi‑Fi, можно открыть " + info.lan + ". Замеры хранятся в браузере этого устройства.";
+        }
+      }).catch(() => {});
+    }
+    try {
+      renderList();
+      show("list");
+      const bootHint = document.getElementById("bootHint");
+      if (bootHint) bootHint.hidden = true;
+      const boot = window.__zamerBoot || {};
+      if (boot.pendingNew) document.getElementById("newBtn").click();
+      else if (boot.pendingInstall) document.getElementById("installBtn").click();
+      else if (boot.pendingSettings) document.getElementById("listSettings").click();
+    } catch (error) {
+      const bootHint = document.getElementById("bootHint");
+      if (bootHint) {
+        bootHint.hidden = false;
+        bootHint.textContent = "Не удалось открыть замер. Обновите страницу.";
+      }
+    }
+  </script>
+</body>
+</html>
