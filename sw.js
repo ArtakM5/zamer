@@ -1,9 +1,9 @@
-const CACHE = "zamer-v67";
+const CACHE = "zamer-v68";
 const FILES = [
   "./",
   "./index.html",
-  "./draw.js?v=67",
-  "./pdf.js?v=67",
+  "./draw.js?v=68",
+  "./pdf.js?v=68",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",

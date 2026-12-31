@@ -159,7 +159,7 @@
     <section id="listView">
       <button class="primary" id="newBtn" type="button" style="width:100%">Новый замер</button>
       <button class="ghost hidden" id="installBtn" type="button" style="width:100%;margin-top:8px">Установить на телефон</button>
-      <p class="muted" id="lanHint">Замеры хранятся на этом телефоне. Компьютер для работы не нужен. На iPhone: Поделиться → На экран «Домой». На Android нажмите «Установить на телефон».</p>
+      <p class="muted" id="lanHint">Замеры хранятся на этом телефоне. Компьютер для работы не нужен. На iPhone откройте страницу в Safari: Поделиться → На экран «Домой». На Android нажмите «Установить на телефон».</p>
       <button class="ghost" id="listSettings" type="button" style="width:100%;margin-top:8px">Цены для ориентира</button>
       <p class="muted" id="bootHint">Загрузка…</p>
       <div id="jobList"></div>
@@ -280,8 +280,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=67" defer></script>
-  <script src="pdf.js?v=67" defer></script>
+  <script src="draw.js?v=68" defer></script>
+  <script src="pdf.js?v=68" defer></script>
   <script defer>
     const storeKey = "zamer-jobs-v1";
     const priceKey = "zamer-prices-v1";
@@ -1671,18 +1671,11 @@
         deferredInstall = null;
         return;
       }
-      alert("В Chrome нажмите три точки справа вверху, затем «Установить приложение» или «Добавить на главный экран».");
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+      alert(ios
+        ? "На iPhone откройте эту страницу в Safari, нажмите «Поделиться» и выберите «На экран „Домой“»."
+        : "В Chrome нажмите три точки справа вверху, затем «Установить приложение» или «Добавить на главный экран».");
     };
-    if (location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.hostname.endsWith(".srv.us") || location.port === "8770") {
-      fetch("info.json").then((response) => response.json()).then((info) => {
-        const hint = field("lanHint");
-        if (info.public) {
-          hint.textContent = "Ссылка для установки: " + info.public + ". На телефоне откройте её в Chrome и нажмите «Установить на телефон». Замеры хранятся в браузере этого устройства.";
-        } else if (info.lan) {
-          hint.textContent = "Пока телефон в той же сети Wi‑Fi, можно открыть " + info.lan + ". Замеры хранятся в браузере этого устройства.";
-        }
-      }).catch(() => {});
-    }
     try {
       renderList();
       show("list");
