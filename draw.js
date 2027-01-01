@@ -32,7 +32,7 @@
   ];
 
   function num(value) {
-    const text = String(value ?? "").replace(",", ".").trim();
+    const text = String(value ?? "").replace(/\s+/g, "").replace(",", ".");
     if (!text) return null;
     const parsed = Number(text);
     return Number.isFinite(parsed) ? parsed : null;
@@ -608,9 +608,10 @@
         points,
         edges: [
           { key: "bottom", title: "Низ", driver: true, a: 0, b: 1 },
-          { key: shape === "half-arch-left" ? "wall" : "rise", title: shape === "half-arch-left" ? "Стена" : "Подъём", driver: true, a: 1, b: 2 },
+          shape === "half-arch-left"
+            ? { key: "wall", title: "Стена", driver: true, a: 1, b: 2 }
+            : { key: "wall", title: "Стена", driver: true, a: points.length - 1, b: 0 },
           { key: "rise", title: "Подъём", driver: true, at: shape === "half-arch-left" ? [w * 0.45, wallH + up * 0.75] : [w * 0.55, wallH + up * 0.75] },
-          { key: shape === "half-arch-left" ? "rise" : "wall", title: shape === "half-arch-left" ? "Подъём" : "Стена", driver: true, echo: true, at: shape === "half-arch-left" ? [0, (wallH + up) / 2] : [w, (wallH + up) / 2] },
         ],
         zipEdges: sideZips(points, points[0], tall, points[1], short),
         metrics,
@@ -731,6 +732,7 @@
         zipEdges: sideZips(points, points[0], points[3], points[1], points[2]),
         metrics,
         unit: 1,
+        extra: [{ key: "skew", title: "Сдвиг", at: [shift / 2, h] }],
       };
     }
     if (shape === "rhombus") {
@@ -746,8 +748,8 @@
         metrics: d1 && d2 ? { areaCm2: d1 * d2 / 2, widthCm: d1, heightCm: d2 } : emptyMetrics(),
         unit: 1,
         extra: [
-          { key: "d1", title: "Диагональ", at: [a / 2, c / 2 - 12] },
-          { key: "d2", title: "Диагональ", at: [a / 2, c / 2 + 12] },
+          { key: "d1", title: "Диагональ", at: [a / 2, c * 0.62] },
+          { key: "d2", title: "Диагональ", at: [a / 2, c * 0.4] },
         ],
       };
     }
@@ -789,7 +791,8 @@
       const H = height ?? 200;
       const G = Math.min(gap ?? 80, W - 20);
       const T = Math.min(leg ?? 40, Math.min(W, H) / 2);
-      const points = [[0, 0], [W, 0], [W, H], [W - T, H], [W - T, T], [T, T], [T, H], [0, H]];
+      const S = (W - G) / 2;
+      const points = [[0, 0], [S, 0], [S, H - T], [S + G, H - T], [S + G, 0], [W, 0], [W, H], [0, H]];
       let metrics = emptyMetrics();
       if (width && height && gap && leg && gap < width && leg < height) {
         metrics = { areaCm2: width * height - gap * (height - leg), widthCm: width, heightCm: height };
@@ -797,18 +800,19 @@
       return {
         points,
         edges: [
-          { key: "width", title: "Ширина", driver: true },
-          { key: "height", title: "Высота", driver: true },
-          { key: "leg", title: "Стойка", driver: true },
-          { key: "inner", title: "Внутри", driver: false },
-          { key: "gap", title: "Проём", driver: true },
-          { key: "inner2", title: "Внутри", driver: false },
           { key: "leg2", title: "Стойка", driver: false },
+          { key: "inner", title: "Внутри", driver: false },
+          { key: "gap", title: "Проём", driver: true, at: [W / 2, (H - T) * 0.72] },
+          { key: "inner2", title: "Внутри", driver: false },
+          { key: "leg3", title: "Стойка", driver: false },
+          { key: "height", title: "Высота", driver: true },
+          { key: "width", title: "Ширина", driver: true },
           { key: "left", title: "Слева", driver: false },
         ],
-        zipEdges: sideZips(points, points[0], points[7], points[1], points[2]),
+        zipEdges: sideZips(points, points[0], points[7], points[5], points[6]),
         metrics,
         unit: 1,
+        extra: [{ key: "leg", title: "Верх", at: [W / 2, H - T / 2] }],
       };
     }
     if (shape === "door") {
@@ -831,7 +835,7 @@
         edges: [
           { key: "leftBot", title: "Низ", driver: false },
           { key: "doorH", title: "Дверь", driver: true },
-          { key: "doorW", title: "Дверь", driver: true },
+          { key: "doorW", title: "Дверь", driver: true, at: [W / 2, dh * 0.8] },
           { key: "doorH2", title: "Дверь", driver: false },
           { key: "rightBot", title: "Низ", driver: false },
           { key: "height", title: "Высота", driver: true },
@@ -1268,7 +1272,7 @@
     (geom.extra || []).forEach((item, index) => {
       const anchor = map.toScreen(item.at);
       const shift = index * 36;
-      placeDim(layer, opening, item.key, anchor[0], anchor[1] + shift, item.title, item.title);
+      placeDim(layer, opening, item.key, anchor[0], anchor[1] + shift, item.title, item.title, 0, view.final);
     });
 
     if (geom.split) {
@@ -1290,7 +1294,7 @@
     drawBeam(svg, map, geom.points, outer, beamSides, skirtUnits ? skirtBottom : null, weightBottom);
     drawZippers(svg, map, opening, geom.points, geom.unit);
 
-    if (geom.custom) {
+    if (geom.custom && !view.final) {
       screen.forEach((point, index) => {
         const handle = svgEl("circle", {
           cx: String(point[0]),
@@ -1325,6 +1329,9 @@
     return input;
   }
 
+  /* У этих форм окантовка подписана один раз по ширине и высоте, иначе поля закрывают друг друга. */
+  const MANY_SIDES = ["l-shape", "u-shape", "door", "chamfer", "rhombus", "hex"];
+
   function flankSizes(layer, opening, used, skirtTop, skirtBottom) {
     const gap = 6;
     let leftPlaced = false;
@@ -1333,6 +1340,7 @@
     let bottomPlaced = false;
     [...layer.querySelectorAll(".dim.size")].forEach((input) => {
       const key = input.dataset.dim;
+      if (MANY_SIDES.includes(opening.shape) && !["width", "height"].includes(spanAxis(opening, key))) return;
       const angle = parseFloat(input.dataset.angle || "0");
       const rad = angle * Math.PI / 180;
       const ux = Math.cos(rad);
@@ -2193,7 +2201,9 @@
     addCutText(svg, viewW / 2, 22, title, 15);
     const padX = 64;
     const padY = 52;
-    const scale = Math.min((viewW - padX * 2) / along, (viewH - padY - 86) / inward);
+    const upright = side === "left" || side === "right";
+    const foot = side === "bottom" ? 122 : 86;
+    const scale = Math.min((viewW - padX * 2) / (upright ? inward : along), (viewH - padY - foot) / (upright ? along : inward));
     let origin;
     if (side === "top") origin = [padX, padY];
     else if (side === "bottom") origin = [padX, padY + inward * scale];
@@ -2299,7 +2309,7 @@
     let minY = outerBox.minY;
     let maxY = outerBox.maxY;
     if (skirtUnits) minY -= skirtUnits;
-    if (hasWeight(opening)) minY -= (skirtUnits || 0) + 8;
+    if (hasWeight(opening)) minY -= 8;
     railCorners(opening, box0, unit).forEach((point) => {
       minY = Math.min(minY, point[1]);
       maxY = Math.max(maxY, point[1]);

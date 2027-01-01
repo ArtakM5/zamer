@@ -156,6 +156,7 @@
     <button class="ghost noprint" id="homeBtn" type="button">Все замеры</button>
   </header>
   <main>
+    <p class="card warn hidden noprint" id="saveWarn" role="alert"><b>Последние изменения не сохранены.</b> Память приложения на этом устройстве заполнена. Не закрывайте страницу: уберите лишние фото или удалите старые замеры.</p>
     <section id="listView">
       <button class="primary" id="newBtn" type="button" style="width:100%">Новый замер</button>
       <button class="ghost hidden" id="installBtn" type="button" style="width:100%;margin-top:8px">Установить на телефон</button>
@@ -280,9 +281,9 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=68" defer></script>
-  <script src="pdf.js?v=68" defer></script>
-  <script defer>
+  <script src="draw.js?v=69"></script>
+  <script src="pdf.js?v=69"></script>
+  <script>
     const storeKey = "zamer-jobs-v1";
     const priceKey = "zamer-prices-v1";
     let jobs = loadJobs();
@@ -299,8 +300,11 @@
       catch (error) { return []; }
     }
     function saveJobs() {
+      let saved = true;
       try { localStorage.setItem(storeKey, JSON.stringify(jobs)); }
-      catch (error) { /* Телефон может запретить запись, замер всё равно открывается. */ }
+      catch (error) { saved = false; }
+      document.getElementById("saveWarn").classList.toggle("hidden", saved);
+      return saved;
     }
     function prices() {
       try { return JSON.parse(localStorage.getItem(priceKey) || "{}"); }
@@ -308,7 +312,7 @@
     }
     function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
     function num(value) {
-      const text = String(value ?? "").replace(",", ".").trim();
+      const text = String(value ?? "").replace(/\s+/g, "").replace(",", ".");
       if (!text) return null;
       const parsed = Number(text);
       return Number.isFinite(parsed) ? parsed : null;
@@ -375,7 +379,8 @@
       const geom = ZamerDraw.buildGeometry(opening);
       const width = geom.metrics.widthCm || 0;
       const count = num(opening.weights);
-      const pieces = count != null && count > 0 ? count : 1;
+      const written = text.match(/^(\d+)\s*шт/);
+      const pieces = count != null && count > 0 ? count : (written ? Number(written[1]) || 1 : 1);
       return pieces * width / 100;
     }
 
@@ -475,13 +480,40 @@
         { amount: totals.weightM, rate: num(rate.weight) },
       ];
       let total = 0;
-      let priced = 0;
+      let missing = false;
       rows.forEach((row) => {
-        if (row.rate == null) return;
+        if (row.rate == null) {
+          if (row.amount > 0) missing = true;
+          return;
+        }
         total += row.amount * row.rate;
-        priced += 1;
       });
-      return { total, missing: priced < rows.length };
+      return { total, missing };
+    }
+
+    const MAX_VARIANTS = 64;
+
+    function variantCombos(choices, base) {
+      const count = choices.reduce((product, list) => product * list.length, 1);
+      if (count <= MAX_VARIANTS) {
+        return choices.reduce((rows, list) => rows.flatMap((row) => list.map((id) => row.concat(id))), [[]]);
+      }
+      const seen = new Set();
+      return [base, ...MAKE_VARIANTS.map((item) => item.id)]
+        .map((id) => choices.map((list) => (list.includes(id) ? id : base)))
+        .filter((combo) => {
+          const key = combo.join("|");
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+    }
+
+    const VARIANTS_NOTE = "Вариантов слишком много, чтобы перечислить все сочетания. Показаны расчёты, где один вариант применён ко всем окнам, для которых он выбран.";
+
+    function variantsCut(job) {
+      const base = defaultMakeId(job);
+      return Boolean(base) && job.openings.reduce((product, opening) => product * (1 + extraMakeIds(opening, base).length), 1) > MAX_VARIANTS;
     }
 
     function variantRows(job, totals) {
@@ -493,7 +525,7 @@
       const fixed = fixedCost(totals, rate);
       const overlapMm = totals.overlapMm;
       const areas = job.openings.map((opening) => openingCalc(opening, overlapMm).calcArea);
-      const combos = choices.reduce((rows, list) => rows.flatMap((row) => list.map((id) => row.concat(id))), [[]]);
+      const combos = variantCombos(choices, base);
       return combos.map((combo, index) => {
         let make = 0;
         let makeMissing = false;
@@ -525,7 +557,9 @@
       ];
       let total = 0;
       let priced = 0;
+      let missing = false;
       const items = rows.map((row) => {
+        if (row.amount > 0 && (row.note || row.rate == null)) missing = true;
         if (row.note) return { name: row.name, qty: row.qty, price: row.note, sum: "—" };
         if (row.rate == null) return { name: row.name, qty: row.qty, price: "не задана", sum: "—" };
         const sum = row.amount * row.rate;
@@ -534,7 +568,7 @@
         return { name: row.name, qty: row.qty, price: money(row.rate), sum: money(sum) };
       });
       const lines = items.map((item) => item.name + ": " + item.qty + ", цена " + item.price + ", сумма " + item.sum);
-      return { lines, items, total: priced ? total : null, missing: priced < rows.length };
+      return { lines, items, total: priced ? total : null, missing };
     }
 
     function jobTotals(job) {
@@ -557,6 +591,7 @@
       totals.costItems = cost.items;
       totals.costMissing = cost.missing;
       totals.variantRows = variantRows(job, totals);
+      totals.variantNote = variantsCut(job) ? VARIANTS_NOTE : "";
       totals.strapRows = job.openings.map((opening, index) => {
         const geom = ZamerDraw.buildGeometry(opening);
         const width = geom.metrics.widthCm;
@@ -602,7 +637,8 @@
 
     function blankJob() {
       const today = new Date();
-      const iso = today.toISOString().slice(0, 10);
+      const two = (value) => String(value).padStart(2, "0");
+      const iso = today.getFullYear() + "-" + two(today.getMonth() + 1) + "-" + two(today.getDate());
       return {
         id: uid(),
         updated: Date.now(),
@@ -766,9 +802,30 @@
       return value >= 1 && value <= 30 ? value : 0;
     }
 
+    function openingFilled(opening) {
+      return Object.values(opening.dims || {}).some((value) => String(value || "").trim())
+        || Boolean(opening.photo || opening.note || opening.skirtHeight || opening.weights)
+        || [opening.zippers, opening.cutouts, opening.rails].some((list) => Array.isArray(list) && list.length);
+    }
+
+    function removeOpening(job, index) {
+      job.openings.splice(index, 1);
+      const shift = (value) => {
+        const no = Number(value);
+        return no > index + 1 ? String(no - 1) : value;
+      };
+      job.overlaps = (job.overlaps || [])
+        .filter((pair) => Number(pair.left) !== index + 1 && Number(pair.right) !== index + 1)
+        .map((pair) => ({ ...pair, left: shift(pair.left), right: shift(pair.right) }));
+      job.openings.forEach((opening, at) => {
+        if (/^Проём \d+$/.test(opening.name)) opening.name = "Проём " + (at + 1);
+        opening.sketchNo = String(at + 1);
+      });
+    }
+
     function syncOpeningCount(job, count) {
       while (job.openings.length < count) job.openings.push(blankOpening(job.openings.length + 1));
-      if (job.openings.length > count) job.openings = job.openings.slice(0, count);
+      while (job.openings.length > count) removeOpening(job, job.openings.length - 1);
       field("openingCount").value = String(count);
     }
 
@@ -934,7 +991,7 @@
           <label>Пометки</label><input data-k="note" value="${escapeHtml(opening.note || "")}" placeholder="светильник, выступ, сторона молнии">
           <label>Фото проёма</label>
           <input class="noprint" data-photo="1" type="file" accept="image/*" capture="environment">
-          ${opening.photo ? `<p><img src="${opening.photo}" alt="Фото проёма" style="width:100%;border-radius:12px"></p>` : ""}
+          ${opening.photo ? `<p><img src="${opening.photo}" alt="Фото проёма" style="width:100%;border-radius:12px"></p><button class="ghost noprint" data-del-photo type="button" style="width:100%">Убрать фото</button>` : ""}
           <p data-calc>${calcLine(opening, overlapMm)}</p>
           ${extraMakeBlock(job, opening)}
           <button class="ghost noprint" data-del="${opening.id}" type="button">Удалить проём</button>
@@ -955,13 +1012,13 @@
       field("strapsTotal").textContent = String(totals.straps);
       field("strapsDetail").textContent = totals.strapRows.map((row) => row.count == null
         ? "Окно " + row.no + ": ширина не указана"
-        : "Окно " + row.no + ": " + String(row.width).replace(".", ",") + " см, " + row.count + " шт.").join("; ");
+        : "Окно " + row.no + ": " + mmToCm(row.width * 10) + " см, " + row.count + " шт.").join("; ");
       const costHtml = `<div class="cost-scroll"><table class="cost-table"><thead><tr><th>Позиция</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr></thead><tbody>${(totals.costItems || []).map((item) => `<tr><td>${escapeHtml(item.name)}</td><td class="num">${escapeHtml(item.qty)}</td><td class="num">${escapeHtml(item.price)}</td><td class="num">${escapeHtml(item.sum)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="3"><b>Итого</b></td><td class="num"><b>${totals.estimate == null ? "—" : escapeHtml(money(totals.estimate))}</b></td></tr></tfoot></table></div>`;
       const totalLine = totals.estimate == null
         ? "Общая стоимость не считается: ставки не заданы."
         : "Общая стоимость: " + money(totals.estimate) + (totals.costMissing ? ". Не все позиции вошли в сумму." : ".");
       const variantHtml = totals.variantRows.length
-        ? `<p><b>Все варианты стоимости</b></p><div class="cost-scroll"><table class="cost-table"><thead><tr><th>Вариант</th><th>Изготовление</th><th>Итого</th></tr></thead><tbody>${totals.variantRows.map((row) => `<tr><td><b>${escapeHtml(row.title)}</b><br>${escapeHtml(row.detail)}</td><td class="num">${escapeHtml(row.makeText)}</td><td class="num">${escapeHtml(row.totalText)}</td></tr>`).join("")}</tbody></table></div>`
+        ? `<p><b>Все варианты стоимости</b></p>${totals.variantNote ? `<p class="muted">${escapeHtml(totals.variantNote)}</p>` : ""}<div class="cost-scroll"><table class="cost-table"><thead><tr><th>Вариант</th><th>Изготовление</th><th>Итого</th></tr></thead><tbody>${totals.variantRows.map((row) => `<tr><td><b>${escapeHtml(row.title)}</b><br>${escapeHtml(row.detail)}</td><td class="num">${escapeHtml(row.makeText)}</td><td class="num">${escapeHtml(row.totalText)}</td></tr>`).join("")}</tbody></table></div>`
         : "";
       field("summary").innerHTML = `<b>Итог замера</b>
         <p>Проёмов: ${job.openings.length}.</p>
@@ -986,6 +1043,7 @@
       currentId = id;
       fillJob(current());
       show("job");
+      syncSketchNums();
       window.scrollTo(0, 0);
     }
 
@@ -1176,12 +1234,20 @@
       });
     }
 
+    function dateText(value) {
+      const parts = String(value || "").split("-");
+      return parts.length === 3 ? parts.reverse().join(".") : (value || "—");
+    }
+    function phoneText(value) {
+      return String(value || "").replace(/\D/g, "").length > 1 ? value : "—";
+    }
+
     function sheetText(job) {
       const totals = jobTotals(job);
       const lines = [
         "Замер мягких окон",
-        `Договор № ${job.contractNo || "—"} от ${job.jobDate || "—"}`,
-        `Телефон: ${job.phone || "—"}`,
+        `Договор № ${job.contractNo || "—"} от ${dateText(job.jobDate)}`,
+        `Телефон: ${phoneText(job.phone)}`,
         `Адрес: ${job.address || "—"}`,
         `Плёнка: ${job.film}. Окантовка: ${job.edging || "—"}. Крепление: ${fastenerText(job.fastener)}.`,
         `Наличие бруса: ${jobBeamText(job)}.`,
@@ -1196,14 +1262,15 @@
       lines.push(`Ремешки для рулона: ${totals.straps} шт.`);
       totals.strapRows.forEach((row) => lines.push(row.count == null
         ? `Окно ${row.no}: ширина не указана`
-        : `Окно ${row.no}: ${String(row.width).replace(".", ",")} см, ${row.count} шт.`));
+        : `Окно ${row.no}: ${mmToCm(row.width * 10)} см, ${row.count} шт.`));
       lines.push(`Чистая площадь, полотна с припуском: ${areaText(totals.panelArea)}`);
       lines.push(`Расчётная площадь: ${areaText(totals.calcArea)}`);
       lines.push("Основная стоимость");
       totals.costLines.forEach((line) => lines.push(line));
-      if (totals.estimate != null) lines.push(`Общая стоимость: ${money(totals.estimate)}`);
+      if (totals.estimate != null) lines.push(`Общая стоимость: ${money(totals.estimate)}${totals.costMissing ? ". Не все позиции вошли в сумму" : ""}`);
       if (totals.variantRows.length) {
         lines.push("Все варианты стоимости");
+        if (totals.variantNote) lines.push(totals.variantNote);
         totals.variantRows.forEach((row) => lines.push(`${row.title}. ${row.detail}. Изготовление: ${row.makeText}. Итого: ${row.totalText}`));
       }
       return lines.join("\n");
@@ -1215,7 +1282,7 @@
       saveJobs();
       openJob(job.id);
     };
-    document.getElementById("homeBtn").onclick = () => { persist(); renderList(); show("list"); };
+    document.getElementById("homeBtn").onclick = () => { persist(); currentId = null; renderList(); show("list"); };
     document.getElementById("listSettings").onclick = () => document.getElementById("settingsBtn").click();
     document.getElementById("settingsBtn").onclick = () => {
       const rate = prices();
@@ -1231,7 +1298,13 @@
     };
     document.getElementById("savePrices").onclick = () => {
       const saved = prices();
-      localStorage.setItem(priceKey, JSON.stringify({
+      const wrong = [...document.querySelectorAll("#settingsView input")].find((input) => input.value.trim() && (num(input.value) == null || num(input.value) < 0));
+      if (wrong) {
+        alert("Цена «" + wrong.value.trim() + "» не похожа на число. Исправьте её, например 1600 или 1600,50.");
+        wrong.focus();
+        return;
+      }
+      const next = JSON.stringify({
         ...saved,
         beam: field("priceBeam").value.trim(),
         zip: field("priceZip").value.trim(),
@@ -1241,7 +1314,9 @@
         makeClearPlastic: field("priceMakeClearPlastic").value.trim(),
         makeTintMetal: field("priceMakeTintMetal").value.trim(),
         makeClearMetal: field("priceMakeClearMetal").value.trim(),
-      }));
+      });
+      try { localStorage.setItem(priceKey, next); }
+      catch (error) { alert("Цены не сохранились: память приложения заполнена."); return; }
       if (currentId) { persist(); show("job"); }
       else { renderList(); show("list"); }
     };
@@ -1267,6 +1342,11 @@
       const job = current();
       const count = openingCountValue("openingCount");
       if (!count) { alert("Укажите количество окон от 1 до 30"); return; }
+      const lost = job.openings.slice(count).filter(openingFilled).length;
+      if (lost && !confirm("Окон станет меньше. Заполненных проёмов будет удалено: " + lost + ". Продолжить?")) {
+        field("openingCount").value = String(job.openings.length);
+        return;
+      }
       syncOpeningCount(job, count);
       goWizard(job, "order");
     };
@@ -1376,9 +1456,14 @@
       const job = current();
       const opening = job.openings.find((item) => item.id === box.dataset.opening);
       try {
+        const before = opening.photo;
         opening.photo = await compressPhoto(file);
-        saveJobs();
-        renderOpenings(job);
+        if (!saveJobs()) {
+          opening.photo = before;
+          saveJobs();
+          alert("Фото не поместилось в память приложения. Уберите лишние фото или удалите старые замеры.");
+        }
+        if (current() === job) renderOpenings(job);
       } catch (error) {
         alert("Фото не удалось сохранить");
       }
@@ -1394,6 +1479,13 @@
         renderOpenings(job);
         const again = document.querySelector(`[data-opening="${opening.id}"] [data-extra-cost]`);
         if (again) again.scrollIntoView({ block: "center" });
+        return;
+      }
+      if (box && event.target.closest("[data-del-photo]")) {
+        if (!confirm("Убрать фото этого проёма?")) return;
+        job.openings.find((item) => item.id === box.dataset.opening).photo = "";
+        saveJobs();
+        renderOpenings(job);
         return;
       }
       const shapeBtn = event.target.closest("[data-shape]");
@@ -1483,7 +1575,10 @@
       }
       const id = event.target.closest("[data-del]") && event.target.closest("[data-del]").dataset.del;
       if (!id) return;
-      job.openings = job.openings.filter((item) => item.id !== id);
+      const at = job.openings.findIndex((item) => item.id === id);
+      if (at < 0) return;
+      if (openingFilled(job.openings[at]) && !confirm("Удалить проём " + (at + 1) + " со всеми размерами?")) return;
+      removeOpening(job, at);
       if (!job.openings.length) job.openings.push(blankOpening(1));
       if (typeof job.wizard === "number" && job.wizard >= job.openings.length) job.wizard = job.openings.length - 1;
       field("openingCount").value = String(job.openings.length);
@@ -1500,15 +1595,16 @@
       event.preventDefault();
       const opening = job.openings.find((item) => item.id === box.dataset.opening);
       const index = Number(handle.dataset.point);
+      const painted = ZamerDraw.paintStage(box, opening);
+      if (!painted) return;
+      const map = painted.map;
+      const from = { ...opening.custom.points[index] };
       const move = (moveEvent) => {
-        const rect = stage.getBoundingClientRect();
-        const padX = ZamerDraw.PAD_X;
-        const padY = ZamerDraw.PAD_Y;
-        const x = ((moveEvent.clientX - rect.left - padX) / Math.max(40, rect.width - padX * 2)) * 76 + 12;
-        const y = ((moveEvent.clientY - rect.top - padY) / Math.max(40, rect.height - padY * 2)) * 76 + 12;
+        const x = from.x + (moveEvent.clientX - event.clientX) / map.scale;
+        const y = from.y + (moveEvent.clientY - event.clientY) / map.scale;
         opening.custom.points[index].x = Math.max(4, Math.min(96, x));
         opening.custom.points[index].y = Math.max(4, Math.min(96, y));
-        ZamerDraw.paintStage(box, opening);
+        ZamerDraw.paintStage(box, opening, { map });
       };
       const up = () => {
         stage.removeEventListener("pointermove", move);
@@ -1619,6 +1715,8 @@
           beamText: jobBeamText,
           money,
           mmToCm,
+          dateText,
+          phoneText,
           describe: (opening) => ZamerDraw.describe(opening),
           sketchCanvas: sketch,
           hasSketch: sketchStrokes.some((stroke) => sketchEnds(stroke)),
@@ -1651,8 +1749,23 @@
       }
     };
 
+    window.addEventListener("storage", (event) => {
+      if (event.key !== storeKey) return;
+      const open = current();
+      const stored = loadJobs();
+      const at = open ? stored.findIndex((job) => job.id === open.id) : -1;
+      if (at >= 0) stored[at] = open;
+      else if (open) stored.push(open);
+      jobs = stored;
+      if (!open) renderList();
+    });
+
     bindPad(field("sketch"), () => sketchStrokes, true);
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+      const hadWorker = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (hadWorker && !currentId && field("settingsView").classList.contains("hidden")) location.reload();
+      });
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
     const installBtn = field("installBtn");

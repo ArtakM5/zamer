@@ -24,6 +24,7 @@
 
   async function svgImage(svg, width, height) {
     const clone = svg.cloneNode(true);
+    clone.querySelectorAll(".handle").forEach((node) => node.remove());
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", String(width));
     clone.setAttribute("height", String(height));
@@ -342,10 +343,10 @@
     this.y += h + 20;
   };
 
-  Sheet.prototype.fitWhole = function (canvas) {
+  Sheet.prototype.fitWhole = function (canvas, reserve) {
     if (!canvas) return;
     const maxW = this.contentWidth();
-    const maxH = Math.max(80, this.limit() - this.y);
+    const maxH = Math.max(80, this.limit() - this.y - (reserve || 0));
     const scale = Math.min(maxW / canvas.width, maxH / canvas.height);
     const w = canvas.width * scale;
     const h = canvas.height * scale;
@@ -353,15 +354,15 @@
     this.ctx.drawImage(canvas, x, this.y, w, h);
     this.ctx.strokeStyle = "#e0d3c2";
     this.ctx.strokeRect(x, this.y, w, h);
-    this.y += h + 16;
+    this.y += h + 36;
   };
 
-  Sheet.prototype.fitSheet = function (canvas) {
+  Sheet.prototype.fitSheet = function (canvas, reserve) {
     const cuts = canvas && canvas.cuts;
     const side = cuts && (cuts.column || cuts);
     if (canvas && side) {
       const maxW = this.contentWidth();
-      const maxH = Math.max(80, this.limit() - this.y);
+      const maxH = Math.max(80, this.limit() - this.y - (reserve || 0));
       const gap = 22;
       const drawScale = Math.min(maxW / canvas.width, maxH / canvas.height);
       const drawW = canvas.width * drawScale;
@@ -376,18 +377,18 @@
         this.ctx.strokeStyle = "#e0d3c2";
         this.ctx.strokeRect(x, this.y, drawW, drawH);
         this.ctx.drawImage(side, x + drawW + gap, this.y + (drawH - cutH) / 2, cutW, cutH);
-        this.y += drawH + 16;
+        this.y += drawH + 36;
         return;
       }
     }
-    this.fitWhole(canvas);
+    this.fitWhole(canvas, reserve);
     if (!cuts) return;
     const need = Math.min(this.contentWidth() / cuts.width, 1) * cuts.height;
     if (this.y + Math.min(need, 220) > this.limit()) {
       this.addPage(this.orientation);
       this.title("Вырезы");
     }
-    this.fitWhole(cuts);
+    this.fitWhole(cuts, reserve);
   };
 
   Sheet.prototype.fitDrawings = function (items) {
@@ -635,9 +636,27 @@
     return widths;
   }
 
+  /* Самое длинное слово колонки помещается целиком, остаток ширины делится по весам. */
+  function wordWidths(ctx, columns, rows, total, fontSize, pad) {
+    const face = fontSize + 'px "Avenir Next", "Segoe UI", sans-serif';
+    const longest = (text) => String(text || "—").split(/\s+/).reduce((max, word) => Math.max(max, ctx.measureText(word).width), 0);
+    ctx.font = "600 " + face;
+    const least = columns.map((column) => longest(column.title));
+    ctx.font = face;
+    rows.forEach((row) => columns.forEach((column, index) => {
+      least[index] = Math.max(least[index], longest(row[column.key]));
+    }));
+    const base = least.map((value) => Math.ceil(value) + pad * 2 + 2);
+    const rest = total - base.reduce((sum, value) => sum + value, 0);
+    if (rest < 0) return null;
+    const extra = columnWidths(columns, rest);
+    return base.map((value, index) => value + extra[index]);
+  }
+
   function measureTable(ctx, columns, rows, width, fontSize) {
-    const widths = columnWidths(columns, width);
     const pad = 8;
+    const fitted = wordWidths(ctx, columns, rows, width, fontSize, pad);
+    const widths = fitted || columnWidths(columns, width);
     const lineH = fontSize + 8;
     ctx.font = "600 " + fontSize + 'px "Avenir Next", "Segoe UI", sans-serif';
     const headerLines = columns.map((column, index) => wrapLines(ctx, column.title, widths[index] - pad * 2));
@@ -648,7 +667,7 @@
       const height = Math.max(fontSize + pad * 2, Math.max(...cells.map((lines) => lines.length)) * lineH + pad * 2);
       return { row, cells, height };
     });
-    return { widths, headerLines, headerH, rows: measured, fontSize, lineH, pad };
+    return { widths, headerLines, headerH, rows: measured, fontSize, lineH, pad, broken: !fitted };
   }
 
   function packTable(measured, available) {
@@ -700,6 +719,7 @@
       });
     });
     candidates.sort((a, b) => {
+      if (a.table.broken !== b.table.broken) return a.table.broken ? 1 : -1;
       if (a.fitsOne !== b.fitsOne) return a.fitsOne ? -1 : 1;
       if (a.pages.length !== b.pages.length) return a.pages.length - b.pages.length;
       if (a.fontSize !== b.fontSize) return b.fontSize - a.fontSize;
@@ -766,7 +786,7 @@
       });
       y += item.height;
     });
-    sheet.y = y + 12;
+    sheet.y = y + 36;
   }
 
   function drawCostTable(sheet, totals, api) {
@@ -789,7 +809,7 @@
       sum: totals.estimate == null ? "—" : api.money(totals.estimate),
     });
     const table = measureTable(sheet.ctx, columns, rows, sheet.contentWidth(), 22);
-    const height = table.headerH + table.rows.reduce((sum, row) => sum + row.height, 0) + 12;
+    const height = table.headerH + table.rows.reduce((sum, row) => sum + row.height, 0) + 36;
     sheet.need(height);
     drawTablePage(sheet, { table: table }, table.rows);
   }
@@ -823,8 +843,8 @@
     const totals = api.jobTotals(job);
     const many = job.openings.length > 2;
     sheet.title("Замер мягких окон");
-    sheet.line("Договор № " + (job.contractNo || "—") + " от " + (job.jobDate || "—"));
-    sheet.line("Телефон: " + (job.phone || "—"));
+    sheet.line("Договор № " + (job.contractNo || "—") + " от " + api.dateText(job.jobDate));
+    sheet.line("Телефон: " + api.phoneText(job.phone));
     sheet.line("Адрес: " + (job.address || "—"));
     sheet.heading("Характеристики заказа");
     sheet.line("Плёнка: " + (job.film || "—"));
@@ -839,9 +859,10 @@
       sheet.line("Ремешки для рулона: " + totals.straps + " шт.");
       sheet.line("Основная стоимость");
       drawCostTable(sheet, totals, api);
-      if (totals.estimate != null) sheet.line("Общая стоимость: " + api.money(totals.estimate));
+      if (totals.estimate != null) sheet.line("Общая стоимость: " + api.money(totals.estimate) + (totals.costMissing ? ". Не все позиции вошли в сумму" : ""));
       if (totals.variantRows && totals.variantRows.length) {
         sheet.line("Все варианты стоимости");
+        if (totals.variantNote) sheet.line(totals.variantNote, true);
         totals.variantRows.forEach((row) => sheet.line(row.title + ". " + row.detail + ". Изготовление: " + row.makeText + ". Итого: " + row.totalText));
       }
     }
@@ -854,7 +875,7 @@
       if (api.assembly && api.assembly.length && api.assembly[0].canvas) {
         sheet.addPage("landscape");
         sheet.title("Чертёж в сборе");
-        sheet.fitSheet(api.assembly[0].canvas);
+        sheet.fitSheet(api.assembly[0].canvas, 80);
         sheet.line("Ремешки для рулона: " + totals.straps + " шт.");
       }
       drawDescriptions(sheet, job, api);
@@ -863,7 +884,7 @@
       if (api.assembly && api.assembly.length && api.assembly[0].canvas) {
         sheet.addPage("portrait");
         sheet.title("Чертёж в сборе");
-        sheet.fitSheet(api.assembly[0].canvas);
+        sheet.fitSheet(api.assembly[0].canvas, 80);
       }
       sheet.line("Ремешки для рулона: " + totals.straps + " шт.");
       sheet.heading("Итог");
@@ -873,9 +894,10 @@
       sheet.line("Ремешки для рулона: " + totals.straps + " шт.");
       sheet.line("Основная стоимость");
       drawCostTable(sheet, totals, api);
-      if (totals.estimate != null) sheet.line("Общая стоимость: " + api.money(totals.estimate));
+      if (totals.estimate != null) sheet.line("Общая стоимость: " + api.money(totals.estimate) + (totals.costMissing ? ". Не все позиции вошли в сумму" : ""));
       if (totals.variantRows && totals.variantRows.length) {
         sheet.line("Все варианты стоимости");
+        if (totals.variantNote) sheet.line(totals.variantNote, true);
         totals.variantRows.forEach((row) => sheet.line(row.title + ". " + row.detail + ". Изготовление: " + row.makeText + ". Итого: " + row.totalText));
       }
 

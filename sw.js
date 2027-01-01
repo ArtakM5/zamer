@@ -1,9 +1,10 @@
-const CACHE = "zamer-v68";
+const PREFIX = "zamer-";
+const CACHE = PREFIX + "v69";
 const FILES = [
   "./",
   "./index.html",
-  "./draw.js?v=68",
-  "./pdf.js?v=68",
+  "./draw.js?v=69",
+  "./pdf.js?v=69",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
@@ -11,32 +12,31 @@ const FILES = [
   "./icon-512.png",
 ];
 
+/* Новая версия включается, только если скачалась целиком. */
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      Promise.all(FILES.map((file) => cache.add(file).catch(() => undefined)))
-    )
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
+/* На этом же адресе живёт приложение «Мои деньги»: чужой кэш не трогаем. */
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const fresh = fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        return response;
-      });
-      return cached || fresh;
-    }).catch(() => caches.match("./index.html"))
-  );
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const page = event.request.mode === "navigate";
+    const cached = await cache.match(page ? "./index.html" : event.request);
+    return cached || fetch(event.request);
+  })());
 });
