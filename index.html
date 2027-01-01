@@ -163,6 +163,7 @@
       <p class="muted" id="lanHint">Замеры хранятся на этом телефоне. Компьютер для работы не нужен. На iPhone откройте страницу в Safari: Поделиться → На экран «Домой». На Android нажмите «Установить на телефон».</p>
       <button class="ghost" id="listSettings" type="button" style="width:100%;margin-top:8px">Цены для ориентира</button>
       <p class="muted" id="appVersion"></p>
+      <p class="muted hidden" id="pcWaiting" role="status"></p>
       <p class="muted" id="bootHint">Загрузка…</p>
       <div id="jobList"></div>
     </section>
@@ -245,6 +246,8 @@
       </div>
       <div class="card" id="summary"></div>
       <div class="row noprint" id="jobActions">
+        <button class="primary" id="pcBtn" type="button" style="flex:1 0 100%">Отправить на компьютер</button>
+        <p class="muted hidden" id="pcStatus" role="status" style="flex:1 0 100%;margin:0 0 4px"></p>
         <button class="primary" id="pdfBtn" type="button">Скачать PDF</button>
         <button class="ghost" id="shareBtn" type="button">Отправить в цех</button>
         <button class="ghost" id="printBtn" type="button">Печать листа</button>
@@ -282,8 +285,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=70"></script>
-  <script src="pdf.js?v=70"></script>
+  <script src="draw.js?v=71"></script>
+  <script src="pdf.js?v=71"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1050,6 +1053,7 @@
 
     function openJob(id) {
       currentId = id;
+      field("pcStatus").classList.add("hidden");
       fillJob(current());
       show("job");
       syncSketchNums();
@@ -1702,35 +1706,37 @@
       }];
     }
 
-    document.getElementById("pdfBtn").onclick = async () => {
-      const button = document.getElementById("pdfBtn");
+    async function makePdf() {
       persist();
-      const jobNow = current();
-      if (jobNow) {
-        jobNow.wizard = "assembly";
-        showWizard(jobNow);
+      const job = current();
+      if (job.wizard !== "assembly") {
+        job.wizard = "assembly";
+        showWizard(job);
       }
       ZamerDraw.paintAll();
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return ZamerPdf.build(job, {
+        jobTotals,
+        openingCalc,
+        fastenerText,
+        beamText: jobBeamText,
+        money,
+        mmToCm,
+        dateText,
+        phoneText,
+        describe: (opening) => ZamerDraw.describe(opening),
+        sketchCanvas: field("sketch"),
+        hasSketch: sketchStrokes.some((stroke) => sketchEnds(stroke)),
+        assembly: await captureAssembly(job),
+      });
+    }
+
+    document.getElementById("pdfBtn").onclick = async () => {
+      const button = document.getElementById("pdfBtn");
       button.disabled = true;
       button.textContent = "Собираю PDF…";
       try {
-        const job = current();
-        const sketch = field("sketch");
-        const made = await ZamerPdf.build(job, {
-          jobTotals,
-          openingCalc,
-          fastenerText,
-          beamText: jobBeamText,
-          money,
-          mmToCm,
-          dateText,
-          phoneText,
-          describe: (opening) => ZamerDraw.describe(opening),
-          sketchCanvas: sketch,
-          hasSketch: sketchStrokes.some((stroke) => sketchEnds(stroke)),
-          assembly: await captureAssembly(job),
-        });
+        const made = await makePdf();
         await ZamerPdf.saveBlob(made.blob, made.name);
       } catch (error) {
         alert("Не удалось собрать PDF");
@@ -1739,6 +1745,161 @@
         button.textContent = "Скачать PDF";
       }
     };
+
+    /* Чертёж на компьютер. PDF сначала ложится в очередь на телефоне и уходит оттуда,
+       поэтому не теряется, если компьютер выключен или спит. */
+    const pcKey = "zamer-computer-v1";
+    const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
+    let pcCode = "";
+    let pcBusy = false;
+    let pcQueue = Promise.resolve();
+    try { pcCode = localStorage.getItem(pcKey) || ""; }
+    catch (error) { /* Код спросим при отправке. */ }
+
+    function savePcCode(code) {
+      pcCode = code;
+      try { localStorage.setItem(pcKey, code); }
+      catch (error) { /* Память заполнена: код действует, пока приложение открыто. */ }
+    }
+
+    function askPcCode(reason) {
+      let text = reason;
+      for (;;) {
+        const typed = prompt(text + " Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона».", "");
+        if (typed == null) return false;
+        const code = typed.replace(/\D/g, "");
+        if (code.length === 10) {
+          savePcCode(code);
+          return true;
+        }
+        text = "В коде должно быть 10 цифр.";
+      }
+    }
+
+    function pcSay(id, text) {
+      if (currentId !== id) return;
+      field("pcStatus").textContent = text;
+      field("pcStatus").classList.remove("hidden");
+    }
+
+    function outbox(mode, work) {
+      return new Promise((resolve, reject) => {
+        const opened = indexedDB.open("zamer-outbox", 1);
+        opened.onupgradeneeded = () => opened.result.createObjectStore("files", { keyPath: "id" });
+        opened.onerror = () => reject(opened.error);
+        opened.onsuccess = () => {
+          const base = opened.result;
+          const deal = base.transaction("files", mode);
+          const request = work(deal.objectStore("files"));
+          deal.oncomplete = () => { base.close(); resolve(request.result); };
+          deal.onabort = () => { base.close(); reject(deal.error); };
+        };
+      });
+    }
+
+    async function pcFetch(url, options, limit) {
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), limit);
+      try { return await fetch(url, { ...options, cache: "no-store", signal: stop.signal }); }
+      catch (error) { return null; }
+      finally { clearTimeout(timer); }
+    }
+
+    async function flushOutbox() {
+      const sent = {};
+      const ids = await outbox("readonly", (store) => store.getAllKeys());
+      for (const id of ids) {
+        const file = await outbox("readonly", (store) => store.get(id));
+        if (!file) continue;
+        if (!pcCode) return { state: "code", sent };
+        const headers = { "X-Zamer-Code": pcCode };
+        /* Короткая проверка связи: спящий компьютер не должен держать долгую отправку. */
+        const ready = await pcFetch(pcUrl, { headers }, 12000);
+        if (ready && ready.status === 403) {
+          savePcCode("");
+          return { state: "code", sent };
+        }
+        if (!ready || !ready.ok) return { state: "offline", sent };
+        const answer = await pcFetch(pcUrl + "?name=" + encodeURIComponent(file.name), {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/pdf" },
+          body: file.bytes,
+        }, 30000 + file.bytes.byteLength / 20);
+        if (!answer || !answer.ok) return { state: "offline", sent };
+        sent[id] = (await answer.json()).name;
+        /* Пока файл уходил, замер могли отправить заново: новую версию не удаляем. */
+        await outbox("readwrite", (store) => {
+          const request = store.get(id);
+          request.onsuccess = () => {
+            if (request.result && request.result.at === file.at) store.delete(id);
+          };
+          return request;
+        });
+      }
+      return { state: "sent", sent };
+    }
+
+    async function showWaiting() {
+      const count = await outbox("readonly", (store) => store.count());
+      field("pcWaiting").classList.toggle("hidden", !count);
+      field("pcWaiting").textContent = "Ждут отправки на компьютер: " + count + ". Уйдут сами, когда компьютер включён, а это приложение открыто.";
+      return count;
+    }
+
+    function sendWaiting() {
+      const run = async () => {
+        pcBusy = true;
+        try {
+          const result = await flushOutbox();
+          const name = result.sent[currentId];
+          if (name) pcSay(currentId, "Чертёж на компьютере: файл «" + name + "» в папке «Чертежи».");
+          return result;
+        } finally {
+          pcBusy = false;
+          showWaiting().catch(() => {});
+        }
+      };
+      pcQueue = pcQueue.then(run, run);
+      return pcQueue;
+    }
+
+    async function retryWaiting() {
+      if (pcBusy || document.visibilityState !== "visible") return;
+      try { if (await showWaiting() && pcCode) await sendWaiting(); }
+      catch (error) { /* Очередь недоступна: об этом скажет сама кнопка. */ }
+    }
+
+    document.getElementById("pcBtn").onclick = async () => {
+      if (!pcCode && !askPcCode("Введите код компьютера, 10 цифр. Он нужен один раз.")) return;
+      const button = document.getElementById("pcBtn");
+      const job = current();
+      button.disabled = true;
+      button.textContent = "Отправляю…";
+      pcSay(job.id, "Собираю PDF и отправляю на компьютер.");
+      try {
+        const made = await makePdf();
+        const bytes = await made.blob.arrayBuffer();
+        await outbox("readwrite", (store) => store.put({ id: job.id, name: made.name, at: Date.now(), bytes }));
+        let result = await sendWaiting();
+        if (result.state === "code" && askPcCode("Компьютер не принял код. Проверьте его и введите ещё раз.")) result = await sendWaiting();
+        if (!result.sent[job.id] && result.state === "code") {
+          pcSay(job.id, "Чертёж ждёт на телефоне: компьютер не принял код. Нажмите кнопку ещё раз и введите его.");
+        } else if (!result.sent[job.id] && result.state === "offline") {
+          pcSay(job.id, (navigator.onLine === false ? "На телефоне нет интернета." : "Компьютер не отвечает: он выключен, спит или без интернета.")
+            + " Чертёж сохранён на телефоне и уйдёт сам, когда связь появится, а приложение будет открыто.");
+        }
+      } catch (error) {
+        pcSay(job.id, "Не удалось подготовить чертёж. Попробуйте ещё раз или нажмите «Скачать PDF».");
+      } finally {
+        button.disabled = false;
+        button.textContent = "Отправить на компьютер";
+      }
+    };
+    window.addEventListener("online", retryWaiting);
+    document.addEventListener("visibilitychange", retryWaiting);
+    setInterval(retryWaiting, 60000);
+    retryWaiting();
+
     document.getElementById("deleteBtn").onclick = () => {
       if (!confirm("Удалить этот замер с устройства?")) return;
       jobs = jobs.filter((job) => job.id !== currentId);
