@@ -162,6 +162,7 @@
       <button class="ghost hidden" id="installBtn" type="button" style="width:100%;margin-top:8px">Установить на телефон</button>
       <p class="muted" id="lanHint">Замеры хранятся на этом телефоне. Компьютер для работы не нужен. На iPhone откройте страницу в Safari: Поделиться → На экран «Домой». На Android нажмите «Установить на телефон».</p>
       <button class="ghost" id="listSettings" type="button" style="width:100%;margin-top:8px">Цены для ориентира</button>
+      <p class="muted" id="appVersion"></p>
       <p class="muted" id="bootHint">Загрузка…</p>
       <div id="jobList"></div>
     </section>
@@ -281,8 +282,16 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=69"></script>
-  <script src="pdf.js?v=69"></script>
+  <script src="draw.js?v=70"></script>
+  <script src="pdf.js?v=70"></script>
+  <script>
+    /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
+    (function () {
+      var file = document.querySelector('script[src^="draw.js"]');
+      var found = file && file.getAttribute("src").match(/v=(\d+)/);
+      if (found) document.getElementById("appVersion").textContent = "Версия " + found[1];
+    })();
+  </script>
   <script>
     const storeKey = "zamer-jobs-v1";
     const priceKey = "zamer-prices-v1";
