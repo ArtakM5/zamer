@@ -456,15 +456,30 @@
     return canvas;
   }
 
+  function jpegFromDataUrl(canvas) {
+    const raw = atob(canvas.toDataURL("image/jpeg", 0.86).split(",")[1]);
+    const out = new Uint8Array(raw.length);
+    for (let at = 0; at < raw.length; at++) out[at] = raw.charCodeAt(at);
+    return out;
+  }
+
   function canvasJpeg(canvas) {
     return new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          reject(new Error("jpeg"));
-          return;
-        }
-        blob.arrayBuffer().then((buffer) => resolve(new Uint8Array(buffer)), reject);
-      }, "image/jpeg", 0.86);
+      const fallback = () => {
+        try { resolve(jpegFromDataUrl(canvas)); }
+        catch (error) { reject(error); }
+      };
+      try {
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            fallback();
+            return;
+          }
+          blob.arrayBuffer().then((buffer) => resolve(new Uint8Array(buffer)), fallback);
+        }, "image/jpeg", 0.86);
+      } catch (error) {
+        fallback();
+      }
     });
   }
 
@@ -549,22 +564,27 @@
 
   async function saveBlob(blob, name) {
     const file = new File([blob], name, { type: "application/pdf" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    /* На iPhone надёжнее окно «Поделиться». На Android оно часто открывается вместо сохранения
+       или не открывается вовсе, потому что сборка PDF уже заняла несколько секунд. */
+    if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: name });
-        return;
+        return { how: "share" };
       } catch (error) {
-        if (error && error.name === "AbortError") return;
+        if (error && error.name === "AbortError") return { how: "cancel" };
       }
     }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = name;
+    link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return { how: "download", url, name };
   }
 
   function openingNo(opening, index) {

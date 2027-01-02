@@ -255,6 +255,8 @@
           <button class="primary" id="pcCodeSave" type="button" style="width:100%">Сохранить код и отправить</button>
         </div>
         <button class="primary" id="pdfBtn" type="button">Скачать PDF</button>
+        <a class="ghost hidden" id="pdfOpen" href="#" style="flex:1 0 100%;text-align:center;text-decoration:none">Открыть PDF, чтобы сохранить</a>
+        <p class="muted hidden" id="pdfStatus" role="status" style="flex:1 0 100%;margin:0"></p>
         <button class="ghost" id="shareBtn" type="button">Отправить в цех</button>
         <button class="ghost" id="printBtn" type="button">Печать листа</button>
         <button class="ghost" id="deleteBtn" type="button">Удалить замер</button>
@@ -291,8 +293,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=72"></script>
-  <script src="pdf.js?v=72"></script>
+  <script src="draw.js?v=74"></script>
+  <script src="pdf.js?v=74"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1740,11 +1742,25 @@
 
     document.getElementById("pdfBtn").onclick = async () => {
       const button = document.getElementById("pdfBtn");
+      const open = document.getElementById("pdfOpen");
+      const status = document.getElementById("pdfStatus");
       button.disabled = true;
       button.textContent = "Собираю PDF…";
+      open.classList.add("hidden");
+      status.classList.add("hidden");
       try {
         const made = await makePdf();
-        await ZamerPdf.saveBlob(made.blob, made.name);
+        const saved = await ZamerPdf.saveBlob(made.blob, made.name);
+        /* На Android тихое скачивание часто ничего не делает: даём ссылку, которую можно нажать. */
+        if (saved && saved.url && /Android/i.test(navigator.userAgent)) {
+          open.href = saved.url;
+          open.download = saved.name;
+          open.target = "_blank";
+          open.rel = "noopener";
+          open.classList.remove("hidden");
+          status.textContent = "PDF готов. Если файл не появился в загрузках, нажмите «Открыть PDF, чтобы сохранить».";
+          status.classList.remove("hidden");
+        }
       } catch (error) {
         alert("Не удалось собрать PDF");
       } finally {
@@ -1759,15 +1775,17 @@
     const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
-    const PC_FIRST = 32768;
-    const PC_BIG = 131072;
-    const PC_SMALL = 8192;
-    const pcSlowKey = "zamer-computer-slow-v1";
+    /* Тело больше 16 КБ на части сетей обрывается. Часть в теле держим короче этого порога.
+       Если и короткое тело не доходит, байты едут в заголовке: запрос без тела компьютер уже принимает. */
+    const PC_BODY = 4096;
+    const PC_HEAD = 1200;
+    const pcStepKey = "zamer-computer-head-v1";
     const pcWhere = "Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона». Можно вводить с пробелом или слитно.";
     const pcReasons = {
       phone: "На телефоне нет интернета.",
       mac: "Компьютер не на связи: он выключен, спит или без интернета.",
-      network: "Эта сеть не пропускает чертёж к компьютеру. Попробуйте другую: Wi‑Fi вместо мобильного интернета или наоборот. Если включён VPN, переключите его.",
+      network: "Телефон не достаёт до компьютера. Проверьте, что компьютер включён и на связи.",
+      cut: "Компьютер на связи, но сам чертёж до него не дошёл. Оставьте приложение открытым: отправка повторится сама.",
       server: "Компьютер не смог сохранить файл. Проверьте, есть ли на нём свободное место.",
     };
     let pcCode = "";
@@ -1831,11 +1849,11 @@
 
     function pcPause(time) { return new Promise((resolve) => setTimeout(resolve, time)); }
 
-    /* Сеть, через которую недавно проходили только мелкие части. С них и начинаем, чтобы не ждать зря. */
-    function pcSlow(seen) {
+    /* Запомнить, что в этой сети тело запроса не дошло и части надо слать в заголовке. */
+    function pcHead(seen) {
       try {
-        if (seen) localStorage.setItem(pcSlowKey, String(Date.now()));
-        return Date.now() - Number(localStorage.getItem(pcSlowKey) || 0) < 3 * 86400000;
+        if (seen) localStorage.setItem(pcStepKey, String(Date.now()));
+        return Date.now() - Number(localStorage.getItem(pcStepKey) || 0) < 3600000;
       } catch (error) { return Boolean(seen); }
     }
 
@@ -1844,38 +1862,60 @@
       if (field("pcBtn").disabled) field("pcBtn").textContent = text;
     }
 
-    /* Отправить недостающие части. Если крупная часть не прошла, дальше идут мелкие. */
+    function pcPack(bytes) {
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      let text = "";
+      for (let at = 0; at < data.length; at += 0x2000) {
+        text += String.fromCharCode.apply(null, data.subarray(at, at + 0x2000));
+      }
+      return btoa(text);
+    }
+
+    function pcPart(mark, file, from, to, bare) {
+      const bytes = new Uint8Array(file.bytes.slice(from, to));
+      const headers = { ...mark, "X-Zamer-From": String(from) };
+      if (bare) {
+        headers["X-Zamer-Data"] = pcPack(bytes);
+        return pcFetch(pcUrl + "/part", { method: "POST", headers }, 15000);
+      }
+      headers["Content-Type"] = "application/octet-stream";
+      return pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 20000);
+    }
+
+    /* Отправить недостающие части. Сначала коротким телом, затем, если тело не доходит, заголовком. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
-      const slow = pcSlow();
-      let size = slow ? PC_SMALL : PC_FIRST;
-      let lanes = slow ? 5 : 1;
+      let head = pcHead();
+      let lanes = 1;
       let fails = 0;
-      let small = false;
+      let bodyMiss = 0;
       for (;;) {
-        const gaps = pcGaps(have, total, size).slice(0, lanes);
+        const gaps = pcGaps(have, total, head ? PC_HEAD : PC_BODY).slice(0, lanes);
         if (!gaps.length) return "";
-        const answers = await Promise.all(gaps.map(([from, to]) => pcFetch(pcUrl + "/part", {
-          method: "POST",
-          headers: { ...mark, "X-Zamer-From": String(from), "Content-Type": "application/octet-stream" },
-          body: file.bytes.slice(from, to),
-        }, 6000 + (to - from) / 8)));
+        const answers = await Promise.all(gaps.map(([from, to]) => pcPart(mark, file, from, to, head)));
         if (answers.some((answer) => answer && answer.status >= 500)) return "server";
         if (answers.some((answer) => answer && answer.status === 403)) return "code";
         answers.forEach((answer, index) => { if (answer && answer.ok) have.push(gaps[index]); });
         pcProgress(have.reduce((sum, [from, to]) => sum + to - from, 0) / total);
         const passed = answers.filter((answer) => answer && answer.ok).length;
-        if (small && passed) { pcSlow(true); small = false; }
         if (passed === answers.length) {
-          if (size === PC_FIRST) { size = PC_BIG; lanes = 3; }
-          else if (size === PC_SMALL) lanes = Math.min(5, lanes + 1);
+          lanes = Math.min(4, lanes + 1);
+          fails = 0;
+          bodyMiss = 0;
         } else {
-          if (size !== PC_SMALL) { size = PC_SMALL; lanes = 5; small = !passed; }
-          else lanes = Math.max(1, lanes - 2);
+          lanes = 1;
+          if (!passed && !head) {
+            bodyMiss += 1;
+            if (bodyMiss >= 2) {
+              head = true;
+              pcHead(true);
+              if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит мелкими частями. Не закрывайте приложение.");
+            }
+          }
+          fails = passed ? 0 : fails + 1;
           await pcPause(400);
         }
-        fails = passed ? 0 : fails + 1;
-        if (fails > 4) return "network";
+        if (fails > 8) return "network";
       }
     }
 
@@ -1908,18 +1948,27 @@
         const { have, name } = await known.json();
         if (name) return { name };
         const failed = await pcUpload(file, mark, have);
-        /* Связь была, но файл не прошёл: либо компьютер уснул, либо сеть режет передачу. */
-        if (failed === "network" && !await pcAsk(mark)) return { state: await pcWhy() };
+        /* Компьютер только что ответил на проверку: сеть до него есть, не дошёл сам файл. */
+        if (failed === "network") {
+          const again = await pcAsk(mark);
+          if (again && again.ok) return { state: "cut" };
+          return { state: await pcWhy() };
+        }
         if (failed) return { state: failed };
         if (!digest) {
           const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", file.bytes));
           digest = [...hash].map((value) => value.toString(16).padStart(2, "0")).join("");
         }
-        const answer = await pcFetch(pcUrl + "/finish", {
+        const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
+        const packed = new TextEncoder().encode(JSON.stringify(about));
+        let answer = await pcTry(pcUrl + "/finish", {
           method: "POST",
           headers: { ...mark, "Content-Type": "application/json" },
-          body: JSON.stringify({ name: file.name, size: file.bytes.byteLength, sha256: digest }),
-        }, 20000);
+          body: JSON.stringify(about),
+        });
+        if (!answer || !answer.ok) {
+          answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
+        }
         if (answer && answer.ok) return { name: (await answer.json()).name };
         if (answer && answer.status >= 500) return { state: "server" };
       }
