@@ -296,8 +296,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=80"></script>
-  <script src="pdf.js?v=80"></script>
+  <script src="draw.js?v=81"></script>
+  <script src="pdf.js?v=81"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1824,6 +1824,7 @@
        На основном адресе части крупные. На запасном, который нужен без VPN, крупные тела обрываются, поэтому там части короче. */
     const PC_BODY = 32768;
     const PC_BIG = 131072;
+    const PC_SAFE = 12288;
     const PC_BACKUP = 8192;
     const PC_HEAD = 2400;
     const PC_HEAD_SMALL = 800;
@@ -1922,34 +1923,36 @@
 
     function pcBodyMax() { return pcBackup() ? PC_BACKUP : PC_BIG; }
 
-    async function pcPart(mark, file, from, to, bare) {
+    async function pcPart(mark, file, from, to, bare, limit) {
       const bytes = new Uint8Array(file.bytes.slice(from, to));
       if (bare) {
         const headers = { ...mark, "X-Zamer-From": String(from), "X-Zamer-Data": pcPack(bytes) };
-        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 10000);
+        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, limit || 10000);
         if (headed) return headed;
-        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 10000);
+        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, limit || 10000);
       }
       /* Простой запрос: код и место куска в адресе, сами байты в теле. Браузер не шлёт лишнюю проверку перед каждой частью. */
       return pcFetch(pcQuery(mark, { from: String(from) }), {
         method: "POST",
         headers: { "Content-Type": "text/plain" },
         body: bytes,
-      }, 8000);
+      }, limit || 6000);
     }
 
     /* Дослать недостающие части. Пока компьютер отвечает, отправка не бросает файл на полпути. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
       let head = false;
-      let size = pcBackup() ? PC_BACKUP : PC_BODY;
-      let lanes = 4;
+      let narrow = pcBackup();
+      let size = narrow ? PC_BACKUP : PC_BODY;
+      let lanes = narrow ? 8 : 1;
       let misses = 0;
       const started = Date.now();
       for (;;) {
         const gaps = pcGaps(have, total, size).slice(0, lanes);
         if (!gaps.length) return "";
-        const answers = await Promise.all(gaps.map(([from, to]) => pcPart(mark, file, from, to, head)));
+        const limit = size > PC_SAFE ? 4000 : 6000;
+        const answers = await Promise.all(gaps.map(([from, to]) => pcPart(mark, file, from, to, head, limit)));
         if (answers.some((answer) => answer && answer.status >= 500)) return "server";
         if (answers.some((answer) => answer && answer.status === 403)) return "code";
         answers.forEach((answer, index) => { if (answer && answer.ok) have.push(gaps[index]); });
@@ -1957,12 +1960,17 @@
         const passed = answers.filter((answer) => answer && answer.ok).length;
         if (passed === answers.length) {
           misses = 0;
-          if (!head && size < pcBodyMax()) size = Math.min(pcBodyMax(), size * 2);
-          lanes = Math.min(6, lanes + 1);
+          if (!head && !narrow && size < pcBodyMax()) size = Math.min(pcBodyMax(), size * 2);
+          lanes = Math.min(8, lanes + 1);
         } else {
           lanes = Math.max(2, lanes - 1);
           misses += 1;
-          if (!passed && !head && size > 4096) {
+          /* Без VPN крупный кусок обрывается на 16 КБ. Не ждём повторно: сразу шлём короткие куски пачкой. */
+          if (!head && size > PC_SAFE) {
+            narrow = true;
+            size = pcBackup() ? PC_BACKUP : PC_SAFE;
+            lanes = 8;
+          } else if (!passed && !head && size > 4096) {
             size = Math.max(4096, Math.floor(size / 2));
           } else if (!passed && !head) {
             head = true;
