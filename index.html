@@ -255,7 +255,9 @@
           <button class="primary" id="pcCodeSave" type="button" style="width:100%">Сохранить код и отправить</button>
         </div>
         <button class="primary" id="pdfBtn" type="button">Скачать PDF</button>
-        <a class="ghost hidden" id="pdfOpen" href="#" style="flex:1 0 100%;text-align:center;text-decoration:none">Открыть PDF, чтобы сохранить</a>
+        <button class="primary hidden" id="pdfSaveBtn" type="button">Сохранить PDF</button>
+        <button class="ghost hidden" id="pdfShareBtn" type="button">Отправить PDF</button>
+        <a class="ghost hidden" id="pdfOpen" href="#" style="flex:1 0 100%;text-align:center;text-decoration:none">Открыть PDF</a>
         <p class="muted hidden" id="pdfStatus" role="status" style="flex:1 0 100%;margin:0"></p>
         <button class="ghost" id="shareBtn" type="button">Отправить в цех</button>
         <button class="ghost" id="printBtn" type="button">Печать листа</button>
@@ -293,8 +295,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=75"></script>
-  <script src="pdf.js?v=75"></script>
+  <script src="draw.js?v=76"></script>
+  <script src="pdf.js?v=76"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1740,32 +1742,49 @@
       });
     }
 
+    let pdfReady = null;
+    function hidePdfActions() {
+      ["pdfSaveBtn", "pdfShareBtn", "pdfOpen", "pdfStatus"].forEach((id) => field(id).classList.add("hidden"));
+    }
+    function showPdfActions(made) {
+      if (pdfReady && pdfReady.url) URL.revokeObjectURL(pdfReady.url);
+      pdfReady = { blob: made.blob, name: made.name, url: URL.createObjectURL(made.blob) };
+      const open = field("pdfOpen");
+      open.href = pdfReady.url;
+      open.download = pdfReady.name;
+      open.target = "_blank";
+      open.rel = "noopener";
+      field("pdfSaveBtn").classList.remove("hidden");
+      field("pdfShareBtn").classList.remove("hidden");
+      open.classList.remove("hidden");
+      field("pdfStatus").textContent = "PDF готов. Нажмите «Сохранить PDF» или «Отправить PDF».";
+      field("pdfStatus").classList.remove("hidden");
+    }
     document.getElementById("pdfBtn").onclick = async () => {
       const button = document.getElementById("pdfBtn");
-      const open = document.getElementById("pdfOpen");
-      const status = document.getElementById("pdfStatus");
       button.disabled = true;
       button.textContent = "Собираю PDF…";
-      open.classList.add("hidden");
-      status.classList.add("hidden");
+      hidePdfActions();
       try {
-        const made = await makePdf();
-        const saved = await ZamerPdf.saveBlob(made.blob, made.name);
-        /* На Android тихое скачивание часто ничего не делает: даём ссылку, которую можно нажать. */
-        if (saved && saved.url && /Android/i.test(navigator.userAgent)) {
-          open.href = saved.url;
-          open.download = saved.name;
-          open.target = "_blank";
-          open.rel = "noopener";
-          open.classList.remove("hidden");
-          status.textContent = "PDF готов. Если файл не появился в загрузках, нажмите «Открыть PDF, чтобы сохранить».";
-          status.classList.remove("hidden");
-        }
+        showPdfActions(await makePdf());
       } catch (error) {
         alert("Не удалось собрать PDF");
       } finally {
         button.disabled = false;
         button.textContent = "Скачать PDF";
+      }
+    };
+    /* Сохранение и отправка идут отдельным нажатием: после сборки PDF браузер уже не считает это жестом пользователя. */
+    document.getElementById("pdfSaveBtn").onclick = () => {
+      if (!pdfReady) return;
+      ZamerPdf.saveBlob(pdfReady.blob, pdfReady.name);
+    };
+    document.getElementById("pdfShareBtn").onclick = async () => {
+      if (!pdfReady) return;
+      try {
+        await ZamerPdf.shareBlob(pdfReady.blob, pdfReady.name);
+      } catch (error) {
+        if (!error || error.name !== "AbortError") alert("Не удалось открыть отправку. Нажмите «Сохранить PDF» или «Открыть PDF».");
       }
     };
 
@@ -1775,10 +1794,10 @@
     const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
-    /* На Android тело запроса обрывается, а короткий запрос без тела компьютер принимает.
-       Поэтому с Android чертёж сразу едет в заголовке. На остальных сначала пробуем тело. */
-    const PC_BODY = 4096;
-    const PC_HEAD = 1200;
+    /* iPhone уже передавал чертёж частями в теле запроса. На Android тело обрывается,
+       поэтому там части сразу едут в заголовке. Если выбранный способ не проходит, берётся другой. */
+    const PC_BODY = 8192;
+    const PC_HEAD = 800;
     const pcAndroid = /Android/i.test(navigator.userAgent);
     const pcStepKey = "zamer-computer-head-v1";
     const pcWhere = "Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона». Можно вводить с пробелом или слитно.";
@@ -1877,21 +1896,22 @@
       const headers = { ...mark, "X-Zamer-From": String(from) };
       if (bare) {
         headers["X-Zamer-Data"] = pcPack(bytes);
-        return pcFetch(pcUrl + "/part", { method: "POST", headers }, 15000);
+        return pcFetch(pcUrl + "/part", { method: "POST", headers }, 20000);
       }
       headers["Content-Type"] = "application/octet-stream";
       return pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 20000);
     }
 
-    /* Отправить недостающие части. Сначала коротким телом, затем, если тело не доходит, заголовком. */
+    /* Дослать недостающие части. Пока компьютер отвечает, отправка не бросает файл на полпути. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
       let head = pcAndroid || pcHead();
+      let size = head ? PC_HEAD : PC_BODY;
       let lanes = 1;
-      let fails = 0;
-      let bodyMiss = 0;
+      let misses = 0;
+      const started = Date.now();
       for (;;) {
-        const gaps = pcGaps(have, total, head ? PC_HEAD : PC_BODY).slice(0, lanes);
+        const gaps = pcGaps(have, total, size).slice(0, lanes);
         if (!gaps.length) return "";
         const answers = await Promise.all(gaps.map(([from, to]) => pcPart(mark, file, from, to, head)));
         if (answers.some((answer) => answer && answer.status >= 500)) return "server";
@@ -1900,23 +1920,33 @@
         pcProgress(have.reduce((sum, [from, to]) => sum + to - from, 0) / total);
         const passed = answers.filter((answer) => answer && answer.ok).length;
         if (passed === answers.length) {
-          lanes = Math.min(4, lanes + 1);
-          fails = 0;
-          bodyMiss = 0;
+          lanes = Math.min(pcAndroid ? 2 : 3, lanes + 1);
+          misses = 0;
         } else {
           lanes = 1;
-          if (!passed && !head) {
-            bodyMiss += 1;
-            if (bodyMiss >= 2) {
-              head = true;
-              pcHead(true);
-              if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит мелкими частями. Не закрывайте приложение.");
+          misses += 1;
+          if (!passed && !head && misses >= 2) {
+            head = true;
+            size = PC_HEAD;
+            pcHead(true);
+            if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит мелкими частями. Не закрывайте приложение.");
+          } else if (!passed && head && size > 300) {
+            size = 300;
+          }
+          /* Ответ мог не дойти до телефона, хотя часть уже лежит на компьютере. */
+          if (misses % 3 === 0) {
+            const known = await pcAsk(mark);
+            if (known && known.ok) {
+              const fresh = await known.json();
+              if (fresh.name) return "";
+              have.splice(0, have.length, ...(fresh.have || []));
+            } else if (!known) {
+              return "network";
             }
           }
-          fails = passed ? 0 : fails + 1;
-          await pcPause(400);
+          await pcPause(500);
         }
-        if (fails > 8) return "network";
+        if (Date.now() - started > 8 * 60 * 1000) return "network";
       }
     }
 
@@ -1949,32 +1979,32 @@
         const { have, name } = await known.json();
         if (name) return { name };
         const failed = await pcUpload(file, mark, have);
-        /* Компьютер только что ответил на проверку: сеть до него есть, не дошёл сам файл. */
         if (failed === "network") {
           const again = await pcAsk(mark);
-          if (again && again.ok) return { state: "cut" };
-          return { state: await pcWhy() };
+          if (!again || !again.ok) return { state: await pcWhy() };
+        } else if (failed) {
+          return { state: failed };
+        } else {
+          if (!digest) {
+            const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", file.bytes));
+            digest = [...hash].map((value) => value.toString(16).padStart(2, "0")).join("");
+          }
+          const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
+          const packed = new TextEncoder().encode(JSON.stringify(about));
+          let answer = null;
+          if (!pcAndroid && !pcHead()) {
+            answer = await pcTry(pcUrl + "/finish", {
+              method: "POST",
+              headers: { ...mark, "Content-Type": "application/json" },
+              body: JSON.stringify(about),
+            });
+          }
+          if (!answer || !answer.ok) {
+            answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
+          }
+          if (answer && answer.ok) return { name: (await answer.json()).name };
+          if (answer && answer.status >= 500) return { state: "server" };
         }
-        if (failed) return { state: failed };
-        if (!digest) {
-          const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", file.bytes));
-          digest = [...hash].map((value) => value.toString(16).padStart(2, "0")).join("");
-        }
-        const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
-        const packed = new TextEncoder().encode(JSON.stringify(about));
-        let answer = null;
-        if (!pcAndroid && !pcHead()) {
-          answer = await pcTry(pcUrl + "/finish", {
-            method: "POST",
-            headers: { ...mark, "Content-Type": "application/json" },
-            body: JSON.stringify(about),
-          });
-        }
-        if (!answer || !answer.ok) {
-          answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
-        }
-        if (answer && answer.ok) return { name: (await answer.json()).name };
-        if (answer && answer.status >= 500) return { state: "server" };
       }
       return { state: "network" };
     }
@@ -2133,7 +2163,7 @@
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       const hadWorker = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!hadWorker) return;
+        if (!hadWorker || pcBusy) return;
         persist();
         location.reload();
       });

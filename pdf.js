@@ -562,19 +562,7 @@
     return bits.join(" ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() + ".pdf";
   }
 
-  async function saveBlob(blob, name) {
-    const file = new File([blob], name, { type: "application/pdf" });
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-    /* На iPhone надёжнее окно «Поделиться». На Android оно часто открывается вместо сохранения
-       или не открывается вовсе, потому что сборка PDF уже заняла несколько секунд. */
-    if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: name });
-        return { how: "share" };
-      } catch (error) {
-        if (error && error.name === "AbortError") return { how: "cancel" };
-      }
-    }
+  function saveBlob(blob, name) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -585,6 +573,20 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 120000);
     return { how: "download", url, name };
+  }
+
+  async function shareBlob(blob, name) {
+    const file = new File([blob], name, { type: "application/pdf" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+      return { how: "share" };
+    }
+    if (navigator.share) {
+      await navigator.share({ title: name, url: URL.createObjectURL(blob) });
+      return { how: "share" };
+    }
+    saveBlob(blob, name);
+    return { how: "download" };
   }
 
   function openingNo(opening, index) {
@@ -957,5 +959,5 @@
     return { blob: buildPdf(pages), name: fileName(job), pages: pages.length, sizes: pages.map((page) => [page.width, page.height]) };
   }
 
-  window.ZamerPdf = { build, saveBlob, captureStage, captureAssemblySheet };
+  window.ZamerPdf = { build, saveBlob, shareBlob, captureStage, captureAssemblySheet };
 })();
