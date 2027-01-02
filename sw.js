@@ -1,11 +1,11 @@
 const PREFIX = "zamer-";
-const CACHE = PREFIX + "v81";
+const CACHE = PREFIX + "v82";
 const FILES = [
   "./",
   "./index.html",
   "./computer.json",
-  "./draw.js?v=81",
-  "./pdf.js?v=81",
+  "./draw.js?v=82",
+  "./pdf.js?v=82",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",

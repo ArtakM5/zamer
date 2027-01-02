@@ -296,8 +296,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=81"></script>
-  <script src="pdf.js?v=81"></script>
+  <script src="draw.js?v=82"></script>
+  <script src="pdf.js?v=82"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1963,23 +1963,24 @@
           if (!head && !narrow && size < pcBodyMax()) size = Math.min(pcBodyMax(), size * 2);
           lanes = Math.min(8, lanes + 1);
         } else {
-          lanes = Math.max(2, lanes - 1);
-          misses += 1;
-          /* Без VPN крупный кусок обрывается на 16 КБ. Не ждём повторно: сразу шлём короткие куски пачкой. */
+          misses = passed ? 0 : misses + 1;
+          /* Без VPN крупный кусок обрывается на 16 КБ. Короткие куски уже доходят, их не бросаем из‑за одной заминки. */
           if (!head && size > PC_SAFE) {
             narrow = true;
             size = pcBackup() ? PC_BACKUP : PC_SAFE;
             lanes = 8;
-          } else if (!passed && !head && size > 4096) {
-            size = Math.max(4096, Math.floor(size / 2));
-          } else if (!passed && !head) {
-            head = true;
-            size = PC_HEAD;
-            if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит частями. Не закрывайте приложение.");
-          } else if (!passed && head && size > PC_HEAD_SMALL) {
+          } else if (!head) {
+            lanes = 8;
+            if (!passed && misses >= 4 && size > 4096) size = 4096;
+            else if (!passed && misses >= 8) {
+              head = true;
+              size = PC_HEAD;
+              if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит частями. Не закрывайте приложение.");
+            }
+          } else if (!passed && misses >= 4 && size > PC_HEAD_SMALL) {
             size = PC_HEAD_SMALL;
           }
-          if (misses % 3 === 0) {
+          if (!passed && misses > 0 && misses % 6 === 0) {
             const known = await pcAsk(mark);
             if (known && known.ok) {
               const fresh = await known.json();
@@ -1989,7 +1990,7 @@
               return "network";
             }
           }
-          await pcPause(200);
+          await pcPause(150);
         }
         if (Date.now() - started > 8 * 60 * 1000) return "network";
       }
