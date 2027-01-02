@@ -295,8 +295,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=77"></script>
-  <script src="pdf.js?v=77"></script>
+  <script src="draw.js?v=78"></script>
+  <script src="pdf.js?v=78"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1794,12 +1794,13 @@
     const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
-    /* iPhone уже передавал чертёж частями в теле запроса. На Android тело обрывается,
-       поэтому там части сразу едут в заголовке. Если выбранный способ не проходит, берётся другой. */
+    /* Сначала части едут в теле запроса: так iPhone уже отправлял чертёж за десятки секунд.
+       Если тело не доходит, части едут в заголовке, но крупнее, чем раньше. Мелкий режим больше не запоминается на час. */
     const PC_BODY = 8192;
-    const PC_HEAD = 800;
+    const PC_BIG = 32768;
+    const PC_HEAD = 2400;
+    const PC_HEAD_SMALL = 800;
     const pcAndroid = /Android/i.test(navigator.userAgent);
-    const pcStepKey = "zamer-computer-head-v1";
     const pcWhere = "Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона». Можно вводить с пробелом или слитно.";
     const pcReasons = {
       phone: "На телефоне нет интернета.",
@@ -1874,13 +1875,7 @@
 
     function pcPause(time) { return new Promise((resolve) => setTimeout(resolve, time)); }
 
-    /* Запомнить, что в этой сети тело запроса не дошло и части надо слать в заголовке. */
-    function pcHead(seen) {
-      try {
-        if (seen) localStorage.setItem(pcStepKey, String(Date.now()));
-        return Date.now() - Number(localStorage.getItem(pcStepKey) || 0) < 3600000;
-      } catch (error) { return Boolean(seen); }
-    }
+    function pcHead() { return false; }
 
     function pcProgress(share) {
       const text = "Отправляю… " + Math.min(99, Math.round(share * 100)) + "%";
@@ -1901,23 +1896,24 @@
       const headers = { ...mark, "X-Zamer-From": String(from) };
       if (bare) {
         headers["X-Zamer-Data"] = pcPack(bytes);
-        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 20000);
+        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 12000);
         if (headed) return headed;
-        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 20000);
+        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 12000);
       }
       headers["Content-Type"] = "application/octet-stream";
-      const sent = await pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 20000);
+      const sent = await pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 8000);
       if (sent) return sent;
-      return pcFetch(pcQuery(mark, { from: String(from) }), { method: "POST", headers: { "Content-Type": "text/plain" }, body: bytes }, 20000);
+      return pcFetch(pcQuery(mark, { from: String(from) }), { method: "POST", headers: { "Content-Type": "text/plain" }, body: bytes }, 8000);
     }
 
     /* Дослать недостающие части. Пока компьютер отвечает, отправка не бросает файл на полпути. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
-      let head = pcAndroid || pcHead();
-      let size = head ? PC_HEAD : PC_BODY;
-      let lanes = 1;
+      let head = false;
+      let size = PC_BODY;
+      let lanes = pcAndroid ? 2 : 3;
       let misses = 0;
+      let bodyOk = false;
       const started = Date.now();
       for (;;) {
         const gaps = pcGaps(have, total, size).slice(0, lanes);
@@ -1929,18 +1925,25 @@
         pcProgress(have.reduce((sum, [from, to]) => sum + to - from, 0) / total);
         const passed = answers.filter((answer) => answer && answer.ok).length;
         if (passed === answers.length) {
-          lanes = Math.min(pcAndroid ? 2 : 3, lanes + 1);
           misses = 0;
+          if (!head) {
+            bodyOk = true;
+            if (!pcAndroid && size < PC_BIG) size = PC_BIG;
+            lanes = Math.min(4, lanes + 1);
+          } else {
+            if (size < PC_HEAD) size = PC_HEAD;
+            lanes = Math.min(4, lanes + 1);
+          }
         } else {
-          lanes = 1;
+          lanes = Math.max(1, lanes - 1);
           misses += 1;
-          if (!passed && !head && misses >= 2) {
+          if (!passed && !head && (pcAndroid || misses >= 2 || !bodyOk)) {
             head = true;
             size = PC_HEAD;
-            pcHead(true);
-            if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит мелкими частями. Не закрывайте приложение.");
-          } else if (!passed && head && size > 300) {
-            size = 300;
+            lanes = 3;
+            if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит частями. Не закрывайте приложение.");
+          } else if (!passed && head && size > PC_HEAD_SMALL) {
+            size = PC_HEAD_SMALL;
           }
           /* Ответ мог не дойти до телефона, хотя часть уже лежит на компьютере. */
           if (misses % 3 === 0) {
@@ -1953,7 +1956,7 @@
               return "network";
             }
           }
-          await pcPause(500);
+          await pcPause(300);
         }
         if (Date.now() - started > 8 * 60 * 1000) return "network";
       }
@@ -2008,7 +2011,7 @@
           const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
           const packed = new TextEncoder().encode(JSON.stringify(about));
           let answer = null;
-          if (!pcAndroid && !pcHead()) {
+          if (!pcAndroid) {
             answer = await pcTry(pcUrl + "/finish", {
               method: "POST",
               headers: { ...mark, "Content-Type": "application/json" },
