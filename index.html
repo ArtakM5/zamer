@@ -40,8 +40,9 @@
     button { border: 0; border-radius: 12px; padding: 12px 14px; }
     .primary { background: var(--accent); color: white; }
     .ghost { background: white; color: var(--ink); border: 1px solid var(--line); }
+    label.ghost { display: block; border-radius: 12px; padding: 12px 14px; position: relative; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .row button { flex: 1; }
+    .row button, .row label.ghost { flex: 1; }
     .job { width: 100%; text-align: left; background: white; border: 1px solid var(--line); margin: 8px 0; }
     .job b { display: block; }
     .muted { color: var(--muted); }
@@ -295,8 +296,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=78"></script>
-  <script src="pdf.js?v=78"></script>
+  <script src="draw.js?v=79"></script>
+  <script src="pdf.js?v=79"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1012,7 +1013,14 @@
           ${railRows}
           <label>Пометки</label><input data-k="note" value="${escapeHtml(opening.note || "")}" placeholder="светильник, выступ, сторона молнии">
           <label>Фото проёма</label>
-          <input class="noprint" data-photo="1" type="file" accept="image/*" capture="environment">
+          <div class="row noprint">
+            <label class="ghost" style="flex:1;text-align:center">Сфотографировать
+              <input data-photo="1" type="file" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0">
+            </label>
+            <label class="ghost" style="flex:1;text-align:center">Выбрать фото
+              <input data-photo="1" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">
+            </label>
+          </div>
           ${opening.photo ? `<p><img src="${opening.photo}" alt="Фото проёма" style="width:100%;border-radius:12px"></p><button class="ghost noprint" data-del-photo type="button" style="width:100%">Убрать фото</button>` : ""}
           <p data-calc>${calcLine(opening, overlapMm)}</p>
           ${extraMakeBlock(job, opening)}
@@ -1775,23 +1783,41 @@
       }
     };
     /* Сохранение и отправка идут отдельным нажатием: после сборки PDF браузер уже не считает это жестом пользователя. */
-    document.getElementById("pdfSaveBtn").onclick = () => {
+    document.getElementById("pdfSaveBtn").onclick = async () => {
       if (!pdfReady) return;
+      /* На Android скачивание blob часто ничего не делает. Окно «Поделиться» умеет сохранить файл. */
+      if (/Android/i.test(navigator.userAgent)) {
+        try {
+          const shared = await ZamerPdf.shareBlob(pdfReady.blob, pdfReady.name);
+          if (shared && shared.how === "share") return;
+        } catch (error) {
+          if (error && error.name === "AbortError") return;
+        }
+      }
       ZamerPdf.saveBlob(pdfReady.blob, pdfReady.name);
+      const opened = window.open(pdfReady.url, "_blank");
+      field("pdfStatus").textContent = opened
+        ? "Если файл не появился в загрузках, сохраните его из открытого PDF."
+        : "Нажмите «Открыть PDF» и сохраните файл оттуда.";
+      field("pdfStatus").classList.remove("hidden");
     };
     document.getElementById("pdfShareBtn").onclick = async () => {
       if (!pdfReady) return;
       try {
         await ZamerPdf.shareBlob(pdfReady.blob, pdfReady.name);
       } catch (error) {
-        if (!error || error.name !== "AbortError") alert("Не удалось открыть отправку. Нажмите «Сохранить PDF» или «Открыть PDF».");
+        if (!error || error.name !== "AbortError") {
+          window.open(pdfReady.url, "_blank");
+          alert("Не удалось открыть отправку. PDF открыт отдельно: сохраните его или отправьте из этого окна.");
+        }
       }
     };
 
     /* Чертёж на компьютер. PDF сначала ложится в очередь на телефоне и уходит оттуда частями:
        он не теряется, если компьютер спит, а после обрыва связи досылается только остаток. */
     const pcKey = "zamer-computer-v1";
-    const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
+    let pcBases = location.hostname.endsWith("github.io") ? ["https://vvsokgssmijronktqkfoeok7za.srv.us"] : [""];
+    let pcUrl = pcBases[0] ? pcBases[0] + "/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
     /* Сначала части едут в теле запроса: так iPhone уже отправлял чертёж за десятки секунд.
@@ -1972,12 +1998,35 @@
       return null;
     }
 
+    /* Взять адреса компьютера: основной и запасной. Без VPN может открываться только один из них. */
+    async function pcLoadBases() {
+      if (!location.hostname.endsWith("github.io")) return;
+      try {
+        const answer = await fetch("./computer.json", { cache: "reload" });
+        const data = await answer.json();
+        if (Array.isArray(data.bases) && data.bases.length) pcBases = data.bases.filter((item) => /^https:\/\//.test(item));
+      } catch (error) { /* Остаётся основной адрес. */ }
+    }
+
+    function pcAskBase(base, mark) {
+      const url = base ? base + "/computer" : "/computer";
+      return pcFetch(url + "/part", { headers: mark }, 12000).then((answer) => {
+        if (answer) return { url, answer };
+        const query = new URLSearchParams({ code: pcCode, file: mark["X-Zamer-File"] });
+        return pcFetch(url + "/part?" + query.toString(), {}, 12000).then((plain) => {
+          if (!plain) throw new Error("нет связи");
+          return { url, answer: plain };
+        });
+      });
+    }
+
     /* Спросить компьютер, на связи ли он и какие части уже пришли. */
     async function pcAsk(mark) {
-      const headed = await pcTry(pcUrl + "/part", { headers: mark });
-      if (headed) return headed;
-      /* Простой запрос без своих заголовков: его телефон шлёт даже там, где предварительная проверка не проходит. */
-      return pcTry(pcQuery(mark, {}), {});
+      await pcLoadBases();
+      const found = await Promise.any(pcBases.map((base) => pcAskBase(base, mark))).catch(() => null);
+      if (!found) return null;
+      pcUrl = found.url;
+      return found.answer;
     }
 
     async function pcWhy() {

@@ -563,11 +563,13 @@
   }
 
   function saveBlob(blob, name) {
-    const url = URL.createObjectURL(blob);
+    const file = blob instanceof File ? blob : new File([blob], name, { type: "application/pdf" });
+    const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
     link.download = name;
     link.rel = "noopener";
+    link.target = "_blank";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -576,17 +578,15 @@
   }
 
   async function shareBlob(blob, name) {
-    const file = new File([blob], name, { type: "application/pdf" });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: name });
+    const file = blob instanceof File ? blob : new File([blob], name, { type: "application/pdf" });
+    if (!navigator.share) return { how: "none" };
+    const payload = { files: [file], title: name };
+    if (!navigator.canShare || navigator.canShare(payload)) {
+      await navigator.share(payload);
       return { how: "share" };
     }
-    if (navigator.share) {
-      await navigator.share({ title: name, url: URL.createObjectURL(blob) });
-      return { how: "share" };
-    }
-    saveBlob(blob, name);
-    return { how: "download" };
+    await navigator.share({ title: name, text: name });
+    return { how: "share" };
   }
 
   function openingNo(opening, index) {
