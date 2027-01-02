@@ -295,8 +295,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=76"></script>
-  <script src="pdf.js?v=76"></script>
+  <script src="draw.js?v=77"></script>
+  <script src="pdf.js?v=77"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1856,6 +1856,11 @@
       finally { clearTimeout(timer); }
     }
 
+    function pcQuery(mark, extra) {
+      const query = new URLSearchParams({ code: pcCode, file: mark["X-Zamer-File"], ...extra });
+      return pcUrl + "/part?" + query.toString();
+    }
+
     /* Каких кусков файла на компьютере ещё нет. */
     function pcGaps(have, total, size) {
       const gaps = [];
@@ -1891,15 +1896,19 @@
       return btoa(text);
     }
 
-    function pcPart(mark, file, from, to, bare) {
+    async function pcPart(mark, file, from, to, bare) {
       const bytes = new Uint8Array(file.bytes.slice(from, to));
       const headers = { ...mark, "X-Zamer-From": String(from) };
       if (bare) {
         headers["X-Zamer-Data"] = pcPack(bytes);
-        return pcFetch(pcUrl + "/part", { method: "POST", headers }, 20000);
+        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 20000);
+        if (headed) return headed;
+        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 20000);
       }
       headers["Content-Type"] = "application/octet-stream";
-      return pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 20000);
+      const sent = await pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 20000);
+      if (sent) return sent;
+      return pcFetch(pcQuery(mark, { from: String(from) }), { method: "POST", headers: { "Content-Type": "text/plain" }, body: bytes }, 20000);
     }
 
     /* Дослать недостающие части. Пока компьютер отвечает, отправка не бросает файл на полпути. */
@@ -1952,20 +1961,27 @@
 
     /* Несколько попыток подряд на случай заминки в сети. */
     async function pcTry(url, options) {
-      for (let count = 0; count < 3; count++) {
-        if (count) await pcPause(500);
-        const answer = await pcFetch(url, options, count ? 6000 : 8000);
+      for (let count = 0; count < 4; count++) {
+        if (count) await pcPause(800);
+        const answer = await pcFetch(url, options, 15000);
         if (answer) return answer;
       }
       return null;
     }
 
     /* Спросить компьютер, на связи ли он и какие части уже пришли. */
-    function pcAsk(mark) { return pcTry(pcUrl + "/part", { headers: mark }); }
+    async function pcAsk(mark) {
+      const headed = await pcTry(pcUrl + "/part", { headers: mark });
+      if (headed) return headed;
+      /* Простой запрос без своих заголовков: его телефон шлёт даже там, где предварительная проверка не проходит. */
+      return pcTry(pcQuery(mark, {}), {});
+    }
 
     async function pcWhy() {
       if (navigator.onLine === false) return "phone";
-      return await pcTry(pcProbe, { mode: "no-cors" }) ? "mac" : "network";
+      const reached = await pcFetch(pcUrl + "/part", {}, 15000);
+      if (reached) return "mac";
+      return await pcFetch(pcProbe, { mode: "no-cors" }, 15000) ? "mac" : "network";
     }
 
     /* Доставить один файл. Возвращает имя на компьютере или причину, почему не вышло. */
@@ -2001,6 +2017,10 @@
           }
           if (!answer || !answer.ok) {
             answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
+          }
+          if (!answer || !answer.ok) {
+            const query = new URLSearchParams({ code: pcCode, file: mark["X-Zamer-File"], data: pcPack(packed) });
+            answer = await pcTry(pcUrl + "/finish?" + query.toString(), { method: "POST" });
           }
           if (answer && answer.ok) return { name: (await answer.json()).name };
           if (answer && answer.status >= 500) return { state: "server" };
