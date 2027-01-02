@@ -248,6 +248,12 @@
       <div class="row noprint" id="jobActions">
         <button class="primary" id="pcBtn" type="button" style="flex:1 0 100%">Отправить на компьютер</button>
         <p class="muted hidden" id="pcStatus" role="status" style="flex:1 0 100%;margin:0 0 4px"></p>
+        <div class="card hidden" id="pcCodeBox" style="flex:1 0 100%;margin:0">
+          <label for="pcCode">Код компьютера</label>
+          <input id="pcCode" inputmode="numeric" autocomplete="off" placeholder="10 цифр">
+          <p class="muted" id="pcCodeHint" role="status"></p>
+          <button class="primary" id="pcCodeSave" type="button" style="width:100%">Сохранить код и отправить</button>
+        </div>
         <button class="primary" id="pdfBtn" type="button">Скачать PDF</button>
         <button class="ghost" id="shareBtn" type="button">Отправить в цех</button>
         <button class="ghost" id="printBtn" type="button">Печать листа</button>
@@ -285,8 +291,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=71"></script>
-  <script src="pdf.js?v=71"></script>
+  <script src="draw.js?v=72"></script>
+  <script src="pdf.js?v=72"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1054,6 +1060,7 @@
     function openJob(id) {
       currentId = id;
       field("pcStatus").classList.add("hidden");
+      field("pcCodeBox").classList.add("hidden");
       fillJob(current());
       show("job");
       syncSketchNums();
@@ -1746,12 +1753,26 @@
       }
     };
 
-    /* Чертёж на компьютер. PDF сначала ложится в очередь на телефоне и уходит оттуда,
-       поэтому не теряется, если компьютер выключен или спит. */
+    /* Чертёж на компьютер. PDF сначала ложится в очередь на телефоне и уходит оттуда частями:
+       он не теряется, если компьютер спит, а после обрыва связи досылается только остаток. */
     const pcKey = "zamer-computer-v1";
     const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
+    /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
+    const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
+    const PC_FIRST = 32768;
+    const PC_BIG = 131072;
+    const PC_SMALL = 8192;
+    const pcSlowKey = "zamer-computer-slow-v1";
+    const pcWhere = "Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона». Можно вводить с пробелом или слитно.";
+    const pcReasons = {
+      phone: "На телефоне нет интернета.",
+      mac: "Компьютер не на связи: он выключен, спит или без интернета.",
+      network: "Эта сеть не пропускает чертёж к компьютеру. Попробуйте другую: Wi‑Fi вместо мобильного интернета или наоборот. Если включён VPN, переключите его.",
+      server: "Компьютер не смог сохранить файл. Проверьте, есть ли на нём свободное место.",
+    };
     let pcCode = "";
     let pcBusy = false;
+    let pcLast = "";
     let pcQueue = Promise.resolve();
     try { pcCode = localStorage.getItem(pcKey) || ""; }
     catch (error) { /* Код спросим при отправке. */ }
@@ -1762,24 +1783,16 @@
       catch (error) { /* Память заполнена: код действует, пока приложение открыто. */ }
     }
 
-    function askPcCode(reason) {
-      let text = reason;
-      for (;;) {
-        const typed = prompt(text + " Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона».", "");
-        if (typed == null) return false;
-        const code = typed.replace(/\D/g, "");
-        if (code.length === 10) {
-          savePcCode(code);
-          return true;
-        }
-        text = "В коде должно быть 10 цифр.";
-      }
+    function askPcCode(hint) {
+      field("pcCodeHint").textContent = hint;
+      field("pcCodeBox").classList.remove("hidden");
+      field("pcCode").focus();
     }
 
     function pcSay(id, text) {
       if (currentId !== id) return;
       field("pcStatus").textContent = text;
-      field("pcStatus").classList.remove("hidden");
+      field("pcStatus").classList.toggle("hidden", !text);
     }
 
     function outbox(mode, work) {
@@ -1805,6 +1818,114 @@
       finally { clearTimeout(timer); }
     }
 
+    /* Каких кусков файла на компьютере ещё нет. */
+    function pcGaps(have, total, size) {
+      const gaps = [];
+      let at = 0;
+      [...have].sort((a, b) => a[0] - b[0]).concat([[total, total]]).forEach(([from, to]) => {
+        for (let start = at; start < from; start += size) gaps.push([start, Math.min(start + size, from)]);
+        at = Math.max(at, to);
+      });
+      return gaps;
+    }
+
+    function pcPause(time) { return new Promise((resolve) => setTimeout(resolve, time)); }
+
+    /* Сеть, через которую недавно проходили только мелкие части. С них и начинаем, чтобы не ждать зря. */
+    function pcSlow(seen) {
+      try {
+        if (seen) localStorage.setItem(pcSlowKey, String(Date.now()));
+        return Date.now() - Number(localStorage.getItem(pcSlowKey) || 0) < 3 * 86400000;
+      } catch (error) { return Boolean(seen); }
+    }
+
+    function pcProgress(share) {
+      const text = "Отправляю… " + Math.min(99, Math.round(share * 100)) + "%";
+      if (field("pcBtn").disabled) field("pcBtn").textContent = text;
+    }
+
+    /* Отправить недостающие части. Если крупная часть не прошла, дальше идут мелкие. */
+    async function pcUpload(file, mark, have) {
+      const total = file.bytes.byteLength;
+      const slow = pcSlow();
+      let size = slow ? PC_SMALL : PC_FIRST;
+      let lanes = slow ? 5 : 1;
+      let fails = 0;
+      let small = false;
+      for (;;) {
+        const gaps = pcGaps(have, total, size).slice(0, lanes);
+        if (!gaps.length) return "";
+        const answers = await Promise.all(gaps.map(([from, to]) => pcFetch(pcUrl + "/part", {
+          method: "POST",
+          headers: { ...mark, "X-Zamer-From": String(from), "Content-Type": "application/octet-stream" },
+          body: file.bytes.slice(from, to),
+        }, 6000 + (to - from) / 8)));
+        if (answers.some((answer) => answer && answer.status >= 500)) return "server";
+        if (answers.some((answer) => answer && answer.status === 403)) return "code";
+        answers.forEach((answer, index) => { if (answer && answer.ok) have.push(gaps[index]); });
+        pcProgress(have.reduce((sum, [from, to]) => sum + to - from, 0) / total);
+        const passed = answers.filter((answer) => answer && answer.ok).length;
+        if (small && passed) { pcSlow(true); small = false; }
+        if (passed === answers.length) {
+          if (size === PC_FIRST) { size = PC_BIG; lanes = 3; }
+          else if (size === PC_SMALL) lanes = Math.min(5, lanes + 1);
+        } else {
+          if (size !== PC_SMALL) { size = PC_SMALL; lanes = 5; small = !passed; }
+          else lanes = Math.max(1, lanes - 2);
+          await pcPause(400);
+        }
+        fails = passed ? 0 : fails + 1;
+        if (fails > 4) return "network";
+      }
+    }
+
+    /* Несколько попыток подряд на случай заминки в сети. */
+    async function pcTry(url, options) {
+      for (let count = 0; count < 3; count++) {
+        if (count) await pcPause(500);
+        const answer = await pcFetch(url, options, count ? 6000 : 8000);
+        if (answer) return answer;
+      }
+      return null;
+    }
+
+    /* Спросить компьютер, на связи ли он и какие части уже пришли. */
+    function pcAsk(mark) { return pcTry(pcUrl + "/part", { headers: mark }); }
+
+    async function pcWhy() {
+      if (navigator.onLine === false) return "phone";
+      return await pcTry(pcProbe, { mode: "no-cors" }) ? "mac" : "network";
+    }
+
+    /* Доставить один файл. Возвращает имя на компьютере или причину, почему не вышло. */
+    async function pcDeliver(file) {
+      const mark = { "X-Zamer-Code": pcCode, "X-Zamer-File": file.id + "-" + file.at };
+      let digest = "";
+      for (let round = 0; round < 3; round++) {
+        const known = await pcAsk(mark);
+        if (known && known.status === 403) return { state: "code" };
+        if (!known || !known.ok) return { state: await pcWhy() };
+        const { have, name } = await known.json();
+        if (name) return { name };
+        const failed = await pcUpload(file, mark, have);
+        /* Связь была, но файл не прошёл: либо компьютер уснул, либо сеть режет передачу. */
+        if (failed === "network" && !await pcAsk(mark)) return { state: await pcWhy() };
+        if (failed) return { state: failed };
+        if (!digest) {
+          const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", file.bytes));
+          digest = [...hash].map((value) => value.toString(16).padStart(2, "0")).join("");
+        }
+        const answer = await pcFetch(pcUrl + "/finish", {
+          method: "POST",
+          headers: { ...mark, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: file.name, size: file.bytes.byteLength, sha256: digest }),
+        }, 20000);
+        if (answer && answer.ok) return { name: (await answer.json()).name };
+        if (answer && answer.status >= 500) return { state: "server" };
+      }
+      return { state: "network" };
+    }
+
     async function flushOutbox() {
       const sent = {};
       const ids = await outbox("readonly", (store) => store.getAllKeys());
@@ -1812,21 +1933,10 @@
         const file = await outbox("readonly", (store) => store.get(id));
         if (!file) continue;
         if (!pcCode) return { state: "code", sent };
-        const headers = { "X-Zamer-Code": pcCode };
-        /* Короткая проверка связи: спящий компьютер не должен держать долгую отправку. */
-        const ready = await pcFetch(pcUrl, { headers }, 12000);
-        if (ready && ready.status === 403) {
-          savePcCode("");
-          return { state: "code", sent };
-        }
-        if (!ready || !ready.ok) return { state: "offline", sent };
-        const answer = await pcFetch(pcUrl + "?name=" + encodeURIComponent(file.name), {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/pdf" },
-          body: file.bytes,
-        }, 30000 + file.bytes.byteLength / 20);
-        if (!answer || !answer.ok) return { state: "offline", sent };
-        sent[id] = (await answer.json()).name;
+        const result = await pcDeliver(file);
+        if (result.state === "code") savePcCode("");
+        if (result.state) return { state: result.state, sent };
+        sent[id] = result.name;
         /* Пока файл уходил, замер могли отправить заново: новую версию не удаляем. */
         await outbox("readwrite", (store) => {
           const request = store.get(id);
@@ -1841,9 +1951,14 @@
 
     async function showWaiting() {
       const count = await outbox("readonly", (store) => store.count());
+      const why = pcCode ? pcReasons[pcLast] || "" : "Нужен код компьютера: откройте замер и нажмите «Отправить на компьютер».";
       field("pcWaiting").classList.toggle("hidden", !count);
-      field("pcWaiting").textContent = "Ждут отправки на компьютер: " + count + ". Уйдут сами, когда компьютер включён, а это приложение открыто.";
+      field("pcWaiting").textContent = "Ждут отправки на компьютер: " + count + ". " + (why ? why + " " : "") + "Уйдут сами, когда появится связь, а это приложение открыто.";
       return count;
+    }
+
+    function pcDone(id, name) {
+      pcSay(id, "Чертёж на компьютере: файл «" + name + "» в папке «Чертежи».");
     }
 
     function sendWaiting() {
@@ -1851,8 +1966,8 @@
         pcBusy = true;
         try {
           const result = await flushOutbox();
-          const name = result.sent[currentId];
-          if (name) pcSay(currentId, "Чертёж на компьютере: файл «" + name + "» в папке «Чертежи».");
+          pcLast = result.state;
+          if (result.sent[currentId]) pcDone(currentId, result.sent[currentId]);
           return result;
         } finally {
           pcBusy = false;
@@ -1869,24 +1984,38 @@
       catch (error) { /* Очередь недоступна: об этом скажет сама кнопка. */ }
     }
 
-    document.getElementById("pcBtn").onclick = async () => {
-      if (!pcCode && !askPcCode("Введите код компьютера, 10 цифр. Он нужен один раз.")) return;
-      const button = document.getElementById("pcBtn");
+    async function pcSend() {
+      const button = field("pcBtn");
       const job = current();
+      if (!job || button.disabled) return;
       button.disabled = true;
-      button.textContent = "Отправляю…";
-      pcSay(job.id, "Собираю PDF и отправляю на компьютер.");
+      button.textContent = "Собираю PDF…";
+      field("pcCodeBox").classList.add("hidden");
+      pcSay(job.id, "");
       try {
         const made = await makePdf();
-        const bytes = await made.blob.arrayBuffer();
-        await outbox("readwrite", (store) => store.put({ id: job.id, name: made.name, at: Date.now(), bytes }));
-        let result = await sendWaiting();
-        if (result.state === "code" && askPcCode("Компьютер не принял код. Проверьте его и введите ещё раз.")) result = await sendWaiting();
-        if (!result.sent[job.id] && result.state === "code") {
-          pcSay(job.id, "Чертёж ждёт на телефоне: компьютер не принял код. Нажмите кнопку ещё раз и введите его.");
-        } else if (!result.sent[job.id] && result.state === "offline") {
-          pcSay(job.id, (navigator.onLine === false ? "На телефоне нет интернета." : "Компьютер не отвечает: он выключен, спит или без интернета.")
-            + " Чертёж сохранён на телефоне и уйдёт сам, когда связь появится, а приложение будет открыто.");
+        const file = { id: job.id, name: made.name, at: Date.now(), bytes: await made.blob.arrayBuffer() };
+        button.textContent = "Отправляю…";
+        let queued = true;
+        try { await outbox("readwrite", (store) => store.put(file)); }
+        catch (error) { queued = false; }
+        let state = "";
+        if (queued) {
+          const result = await sendWaiting();
+          if (!result.sent[job.id] && result.state !== "sent") state = result.state;
+        } else {
+          /* В памяти телефона нет места под очередь: пробуем отправить сразу. */
+          const result = await pcDeliver(file);
+          if (result.name) pcDone(job.id, result.name);
+          state = result.state || "";
+          if (state === "code") savePcCode("");
+        }
+        if (state === "code") {
+          if (currentId === job.id) askPcCode("Компьютер не принял этот код. Сверьте цифры и введите ещё раз. " + pcWhere);
+        } else if (state) {
+          pcSay(job.id, pcReasons[state] + (queued
+            ? " Чертёж сохранён на телефоне и уйдёт сам, когда появится связь, а приложение будет открыто."
+            : " Нажмите кнопку ещё раз, когда появится связь."));
         }
       } catch (error) {
         pcSay(job.id, "Не удалось подготовить чертёж. Попробуйте ещё раз или нажмите «Скачать PDF».");
@@ -1894,7 +2023,24 @@
         button.disabled = false;
         button.textContent = "Отправить на компьютер";
       }
+    }
+
+    document.getElementById("pcBtn").onclick = () => {
+      if (pcCode) pcSend();
+      else askPcCode("Он нужен один раз. " + pcWhere);
     };
+    document.getElementById("pcCodeSave").onclick = () => {
+      const code = field("pcCode").value.replace(/\D/g, "");
+      if (code.length !== 10) {
+        askPcCode("В коде 10 цифр, а введено " + code.length + ". " + pcWhere);
+        return;
+      }
+      savePcCode(code);
+      pcSend();
+    };
+    document.getElementById("pcCode").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") document.getElementById("pcCodeSave").click();
+    });
     window.addEventListener("online", retryWaiting);
     document.addEventListener("visibilitychange", retryWaiting);
     setInterval(retryWaiting, 60000);
