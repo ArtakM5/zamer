@@ -296,8 +296,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=79"></script>
-  <script src="pdf.js?v=79"></script>
+  <script src="draw.js?v=80"></script>
+  <script src="pdf.js?v=80"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1820,10 +1820,11 @@
     let pcUrl = pcBases[0] ? pcBases[0] + "/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
-    /* Сначала части едут в теле запроса: так iPhone уже отправлял чертёж за десятки секунд.
-       Если тело не доходит, части едут в заголовке, но крупнее, чем раньше. Мелкий режим больше не запоминается на час. */
-    const PC_BODY = 8192;
-    const PC_BIG = 32768;
+    /* Части шлём простым запросом, без предварительной проверки браузера.
+       На основном адресе части крупные. На запасном, который нужен без VPN, крупные тела обрываются, поэтому там части короче. */
+    const PC_BODY = 32768;
+    const PC_BIG = 131072;
+    const PC_BACKUP = 8192;
     const PC_HEAD = 2400;
     const PC_HEAD_SMALL = 800;
     const pcAndroid = /Android/i.test(navigator.userAgent);
@@ -1917,29 +1918,33 @@
       return btoa(text);
     }
 
+    function pcBackup() { return pcUrl.includes("lhr.life"); }
+
+    function pcBodyMax() { return pcBackup() ? PC_BACKUP : PC_BIG; }
+
     async function pcPart(mark, file, from, to, bare) {
       const bytes = new Uint8Array(file.bytes.slice(from, to));
-      const headers = { ...mark, "X-Zamer-From": String(from) };
       if (bare) {
-        headers["X-Zamer-Data"] = pcPack(bytes);
-        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 12000);
+        const headers = { ...mark, "X-Zamer-From": String(from), "X-Zamer-Data": pcPack(bytes) };
+        const headed = await pcFetch(pcUrl + "/part", { method: "POST", headers }, 10000);
         if (headed) return headed;
-        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 12000);
+        return pcFetch(pcQuery(mark, { from: String(from), data: pcPack(bytes) }), { method: "POST" }, 10000);
       }
-      headers["Content-Type"] = "application/octet-stream";
-      const sent = await pcFetch(pcUrl + "/part", { method: "POST", headers, body: bytes }, 8000);
-      if (sent) return sent;
-      return pcFetch(pcQuery(mark, { from: String(from) }), { method: "POST", headers: { "Content-Type": "text/plain" }, body: bytes }, 8000);
+      /* Простой запрос: код и место куска в адресе, сами байты в теле. Браузер не шлёт лишнюю проверку перед каждой частью. */
+      return pcFetch(pcQuery(mark, { from: String(from) }), {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: bytes,
+      }, 8000);
     }
 
     /* Дослать недостающие части. Пока компьютер отвечает, отправка не бросает файл на полпути. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
       let head = false;
-      let size = PC_BODY;
-      let lanes = pcAndroid ? 2 : 3;
+      let size = pcBackup() ? PC_BACKUP : PC_BODY;
+      let lanes = 4;
       let misses = 0;
-      let bodyOk = false;
       const started = Date.now();
       for (;;) {
         const gaps = pcGaps(have, total, size).slice(0, lanes);
@@ -1952,26 +1957,20 @@
         const passed = answers.filter((answer) => answer && answer.ok).length;
         if (passed === answers.length) {
           misses = 0;
-          if (!head) {
-            bodyOk = true;
-            if (!pcAndroid && size < PC_BIG) size = PC_BIG;
-            lanes = Math.min(4, lanes + 1);
-          } else {
-            if (size < PC_HEAD) size = PC_HEAD;
-            lanes = Math.min(4, lanes + 1);
-          }
+          if (!head && size < pcBodyMax()) size = Math.min(pcBodyMax(), size * 2);
+          lanes = Math.min(6, lanes + 1);
         } else {
-          lanes = Math.max(1, lanes - 1);
+          lanes = Math.max(2, lanes - 1);
           misses += 1;
-          if (!passed && !head && (pcAndroid || misses >= 2 || !bodyOk)) {
+          if (!passed && !head && size > 4096) {
+            size = Math.max(4096, Math.floor(size / 2));
+          } else if (!passed && !head) {
             head = true;
             size = PC_HEAD;
-            lanes = 3;
             if (field("pcBtn").disabled) pcSay(currentId, "Чертёж уходит частями. Не закрывайте приложение.");
           } else if (!passed && head && size > PC_HEAD_SMALL) {
             size = PC_HEAD_SMALL;
           }
-          /* Ответ мог не дойти до телефона, хотя часть уже лежит на компьютере. */
           if (misses % 3 === 0) {
             const known = await pcAsk(mark);
             if (known && known.ok) {
@@ -1982,7 +1981,7 @@
               return "network";
             }
           }
-          await pcPause(300);
+          await pcPause(200);
         }
         if (Date.now() - started > 8 * 60 * 1000) return "network";
       }
@@ -2023,10 +2022,20 @@
     /* Спросить компьютер, на связи ли он и какие части уже пришли. */
     async function pcAsk(mark) {
       await pcLoadBases();
-      const found = await Promise.any(pcBases.map((base) => pcAskBase(base, mark))).catch(() => null);
+      const pending = pcBases.map((base) => pcAskBase(base, mark).catch(() => null));
+      const found = await Promise.any(pending.map((item) => item.then((value) => {
+        if (!value) throw new Error("нет связи");
+        return value;
+      }))).catch(() => null);
       if (!found) return null;
-      pcUrl = found.url;
-      return found.answer;
+      let chosen = found;
+      /* Основной адрес пропускает крупные части. Если он отвечает почти сразу, берём его. */
+      if (pcBases[0] && found.url.includes("lhr.life")) {
+        const main = await Promise.race([pending[0], pcPause(1500).then(() => null)]);
+        if (main && main.answer) chosen = main;
+      }
+      pcUrl = chosen.url;
+      return chosen.answer;
     }
 
     async function pcWhy() {
@@ -2059,20 +2068,10 @@
           }
           const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
           const packed = new TextEncoder().encode(JSON.stringify(about));
-          let answer = null;
-          if (!pcAndroid) {
-            answer = await pcTry(pcUrl + "/finish", {
-              method: "POST",
-              headers: { ...mark, "Content-Type": "application/json" },
-              body: JSON.stringify(about),
-            });
-          }
+          const query = new URLSearchParams({ code: pcCode, file: mark["X-Zamer-File"], data: pcPack(packed) });
+          let answer = await pcTry(pcUrl + "/finish?" + query.toString(), { method: "POST" });
           if (!answer || !answer.ok) {
             answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
-          }
-          if (!answer || !answer.ok) {
-            const query = new URLSearchParams({ code: pcCode, file: mark["X-Zamer-File"], data: pcPack(packed) });
-            answer = await pcTry(pcUrl + "/finish?" + query.toString(), { method: "POST" });
           }
           if (answer && answer.ok) return { name: (await answer.json()).name };
           if (answer && answer.status >= 500) return { state: "server" };
