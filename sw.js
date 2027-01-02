@@ -1,10 +1,10 @@
 const PREFIX = "zamer-";
-const CACHE = PREFIX + "v74";
+const CACHE = PREFIX + "v75";
 const FILES = [
   "./",
   "./index.html",
-  "./draw.js?v=74",
-  "./pdf.js?v=74",
+  "./draw.js?v=75",
+  "./pdf.js?v=75",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
@@ -36,7 +36,15 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const page = event.request.mode === "navigate";
-    const cached = await cache.match(page ? "./index.html" : event.request);
-    return cached || fetch(event.request);
+    const key = page ? "./index.html" : event.request;
+    try {
+      const fresh = await fetch(event.request, { cache: "reload" });
+      if (fresh && fresh.ok) await cache.put(key, fresh.clone());
+      return fresh;
+    } catch (error) {
+      const cached = await cache.match(key);
+      if (cached) return cached;
+      throw error;
+    }
   })());
 });

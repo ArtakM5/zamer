@@ -293,8 +293,8 @@
     zamerBoot("installBtn", "pendingInstall");
     zamerBoot("listSettings", "pendingSettings");
   </script>
-  <script src="draw.js?v=74"></script>
-  <script src="pdf.js?v=74"></script>
+  <script src="draw.js?v=75"></script>
+  <script src="pdf.js?v=75"></script>
   <script>
     /* Номер берётся из адреса файла, поэтому всегда совпадает с загруженной версией. */
     (function () {
@@ -1775,10 +1775,11 @@
     const pcUrl = location.hostname.endsWith("github.io") ? "https://vvsokgssmijronktqkfoeok7za.srv.us/computer" : "/computer";
     /* По этому адресу никого нет. Ответ отсюда значит, что сеть сам сервис связи пропускает. */
     const pcProbe = "https://aaaaaaaaaaaaaaaaaaaaaaaaaa.srv.us/";
-    /* Тело больше 16 КБ на части сетей обрывается. Часть в теле держим короче этого порога.
-       Если и короткое тело не доходит, байты едут в заголовке: запрос без тела компьютер уже принимает. */
+    /* На Android тело запроса обрывается, а короткий запрос без тела компьютер принимает.
+       Поэтому с Android чертёж сразу едет в заголовке. На остальных сначала пробуем тело. */
     const PC_BODY = 4096;
     const PC_HEAD = 1200;
+    const pcAndroid = /Android/i.test(navigator.userAgent);
     const pcStepKey = "zamer-computer-head-v1";
     const pcWhere = "Код записан на компьютере, на рабочем столе, в файле «Замер — ссылка для телефона». Можно вводить с пробелом или слитно.";
     const pcReasons = {
@@ -1885,7 +1886,7 @@
     /* Отправить недостающие части. Сначала коротким телом, затем, если тело не доходит, заголовком. */
     async function pcUpload(file, mark, have) {
       const total = file.bytes.byteLength;
-      let head = pcHead();
+      let head = pcAndroid || pcHead();
       let lanes = 1;
       let fails = 0;
       let bodyMiss = 0;
@@ -1961,11 +1962,14 @@
         }
         const about = { name: file.name, size: file.bytes.byteLength, sha256: digest };
         const packed = new TextEncoder().encode(JSON.stringify(about));
-        let answer = await pcTry(pcUrl + "/finish", {
-          method: "POST",
-          headers: { ...mark, "Content-Type": "application/json" },
-          body: JSON.stringify(about),
-        });
+        let answer = null;
+        if (!pcAndroid && !pcHead()) {
+          answer = await pcTry(pcUrl + "/finish", {
+            method: "POST",
+            headers: { ...mark, "Content-Type": "application/json" },
+            body: JSON.stringify(about),
+          });
+        }
         if (!answer || !answer.ok) {
           answer = await pcTry(pcUrl + "/finish", { method: "POST", headers: { ...mark, "X-Zamer-Data": pcPack(packed) } });
         }
@@ -2129,9 +2133,11 @@
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       const hadWorker = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (hadWorker && !currentId && field("settingsView").classList.contains("hidden")) location.reload();
+        if (!hadWorker) return;
+        persist();
+        location.reload();
       });
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((registration) => registration.update()).catch(() => {});
     }
     const installBtn = field("installBtn");
     const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
